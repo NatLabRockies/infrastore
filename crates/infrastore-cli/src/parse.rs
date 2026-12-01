@@ -3,7 +3,7 @@
 
 use std::sync::OnceLock;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use infrastore_core::{
     ElementType, FeatureValue, OwnerCategory, Period, TimeReference, TimeSeriesType, UnitSystem,
 };
@@ -43,7 +43,7 @@ static TIME_SPEC: OnceLock<Option<TimeSpec>> = OnceLock::new();
 /// by its own datetime library; the CLI is handed text, so it has to do the
 /// resolution itself — which is why it is also the only layer that needs a tz
 /// database.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimeSpec {
     /// `--zoneless`: the timestamps *are* wall clocks. No conversion at all —
     /// the fields are read as they stand, and the series records
@@ -55,23 +55,45 @@ pub enum TimeSpec {
     Offset(FixedOffset),
     /// `--assume-timezone America/Denver`: resolved per row against the tz
     /// database, which is what makes the two failure cases below reportable.
-    Zone(chrono_tz::Tz),
+    Zone(String, jiff::tz::TimeZone),
 }
 
 impl TimeSpec {
     /// The spelling a timestamp read under this spec records.
-    fn reference(self) -> TimeReference {
+    fn reference(&self) -> TimeReference {
         match self {
             TimeSpec::Zoneless => TimeReference::Zoneless,
             TimeSpec::Utc => TimeReference::Utc,
             TimeSpec::Offset(offset) => TimeReference::FixedOffset(offset.local_minus_utc() / 60),
-            TimeSpec::Zone(tz) => TimeReference::Zone(tz.name().to_string()),
+            TimeSpec::Zone(name, _) => TimeReference::Zone(name.clone()),
         }
     }
 }
 
-fn assumed_spec() -> Option<TimeSpec> {
-    TIME_SPEC.get().copied().flatten()
+/// Look an IANA zone name up in the tz database bundled into this binary.
+///
+/// jiff matches names case-insensitively; this does not. The name is stored as
+/// written, and the databases that read it back are case-sensitive, so a
+/// misspelled case has to stay a name this layer does not know.
+pub fn lookup_zone(name: &str) -> Option<jiff::tz::TimeZone> {
+    let tz = jiff::tz::TimeZone::get(name).ok()?;
+    (!tz.is_unknown() && tz.iana_name() == Some(name)).then_some(tz)
+}
+
+/// `offset` as chrono's type, which is what the rest of the CLI renders.
+fn fixed_offset(offset: jiff::tz::Offset) -> Option<FixedOffset> {
+    FixedOffset::east_opt(offset.seconds())
+}
+
+/// The offset `tz` is at for the instant `t`, or `None` for an instant outside
+/// jiff's range (years -9999 to 9999), which is narrower than chrono's.
+pub fn zone_offset_at(tz: &jiff::tz::TimeZone, t: DateTime<Utc>) -> Option<FixedOffset> {
+    let instant = jiff::Timestamp::from_second(t.timestamp()).ok()?;
+    fixed_offset(tz.to_offset(instant))
+}
+
+fn assumed_spec() -> Option<&'static TimeSpec> {
+    TIME_SPEC.get().and_then(Option::as_ref)
 }
 
 /// Parse the `--assume-timezone` value, three ways: `UTC` (or `Z`), a fixed UTC
@@ -110,12 +132,14 @@ pub fn parse_time_spec(s: &str) -> Result<TimeSpec, String> {
     {
         return Ok(TimeSpec::Offset(*dt.offset()));
     }
-    t.parse::<chrono_tz::Tz>().map(TimeSpec::Zone).map_err(|_| {
-        format!(
-            "invalid --assume-timezone '{s}' (use UTC, a fixed offset like +05:30 or -07:00, or \
-             an IANA zone name like America/Denver)"
-        )
-    })
+    lookup_zone(t)
+        .map(|tz| TimeSpec::Zone(t.to_string(), tz))
+        .ok_or_else(|| {
+            format!(
+                "invalid --assume-timezone '{s}' (use UTC, a fixed offset like +05:30 or -07:00, \
+                 or an IANA zone name like America/Denver)"
+            )
+        })
 }
 
 /// Record the global `--assume-timezone` / `--zoneless`, validating it. Called
@@ -176,7 +200,7 @@ pub fn parse_timestamp(s: &str) -> Result<DateTime<Utc>, String> {
 /// gap, it does not relabel data that already said what it meant.
 ///
 /// Under `--assume-timezone <IANA name>` this is where local → instant actually
-/// runs, and `chrono-tz` answers in three values. `Single` is ingested; the
+/// runs, and the tz database answers in three values. A single instant is ingested; the
 /// repeated fall-back hour and the skipped spring-forward hour are **errors**,
 /// naming the row's text and (for the fold) both candidate instants. Failing the
 /// row loudly is the acceptable half of "reject rows mid-ingest or silently pick
@@ -221,13 +245,13 @@ pub fn parse_timestamp_with_reference(s: &str) -> Result<(DateTime<Utc>, TimeRef
             TimeSpec::Zoneless => naive.and_utc(),
             TimeSpec::Utc => naive.and_utc(),
             TimeSpec::Offset(offset) => naive
-                .and_local_timezone(offset)
+                .and_local_timezone(*offset)
                 .single()
                 .map(|dt| dt.with_timezone(&Utc))
                 .ok_or_else(|| {
                     format!("timestamp '{s}' is not a valid instant at offset {offset}")
                 })?,
-            TimeSpec::Zone(tz) => resolve_in_zone(naive, tz, s)?,
+            TimeSpec::Zone(name, tz) => resolve_in_zone(naive, name, tz, s)?,
         };
         return Ok((instant, reference));
     }
@@ -239,31 +263,59 @@ pub fn parse_timestamp_with_reference(s: &str) -> Result<(DateTime<Utc>, TimeRef
 /// The local → instant direction for a named zone, with both of its partial
 /// answers turned into errors that name the row.
 ///
-/// This is the whole reason a named zone is accepted at all: `chrono-tz` reports
+/// This is the whole reason a named zone is accepted at all: `jiff` reports
 /// the gap and the fold rather than guessing, so the CLI can refuse the row
 /// instead of storing one of two instants and never saying which.
 fn resolve_in_zone(
     naive: NaiveDateTime,
-    tz: chrono_tz::Tz,
+    name: &str,
+    tz: &jiff::tz::TimeZone,
     raw: &str,
 ) -> Result<DateTime<Utc>, String> {
-    match tz.from_local_datetime(&naive) {
-        chrono::LocalResult::Single(dt) => Ok(dt.with_timezone(&Utc)),
-        chrono::LocalResult::Ambiguous(first, second) => Err(format!(
-            "timestamp '{raw}' is ambiguous in {tz}: daylight saving repeats that wall clock, \
-             so it names two instants ({} and {}). The file has to say which — give the row an \
-             explicit offset, or re-read the column with --assume-timezone {} or {}.",
-            first.with_timezone(&Utc).to_rfc3339(),
-            second.with_timezone(&Utc).to_rfc3339(),
-            first.offset().fix(),
-            second.offset().fix(),
-        )),
-        chrono::LocalResult::None => Err(format!(
-            "timestamp '{raw}' does not exist in {tz}: daylight saving skips that wall clock, so \
-             it names no instant. Check the row, or re-read the column with --assume-timezone \
+    use jiff::tz::AmbiguousOffset;
+
+    let unrepresentable =
+        || format!("timestamp '{raw}' is outside the range {name} can be resolved in");
+    let civil = civil_seconds(naive).ok_or_else(unrepresentable)?;
+    let at = |offset: jiff::tz::Offset| {
+        let offset = fixed_offset(offset).ok_or_else(unrepresentable)?;
+        let local = offset
+            .from_local_datetime(&naive)
+            .single()
+            .ok_or_else(unrepresentable)?;
+        Ok::<_, String>((local.with_timezone(&Utc), offset))
+    };
+    match tz.to_ambiguous_timestamp(civil).offset() {
+        AmbiguousOffset::Unambiguous { offset } => at(offset).map(|(instant, _)| instant),
+        AmbiguousOffset::Fold { before, after } => {
+            let (first, first_offset) = at(before)?;
+            let (second, second_offset) = at(after)?;
+            Err(format!(
+                "timestamp '{raw}' is ambiguous in {name}: daylight saving repeats that wall \
+                 clock, so it names two instants ({} and {}). The file has to say which — give \
+                 the row an explicit offset, or re-read the column with --assume-timezone {} or \
+                 {}.",
+                first.to_rfc3339(),
+                second.to_rfc3339(),
+                first_offset,
+                second_offset,
+            ))
+        }
+        AmbiguousOffset::Gap { .. } => Err(format!(
+            "timestamp '{raw}' does not exist in {name}: daylight saving skips that wall clock, \
+             so it names no instant. Check the row, or re-read the column with --assume-timezone \
              set to the offset the data actually uses."
         )),
     }
+}
+
+/// `naive` as jiff's civil datetime, to whole seconds: a transition never falls
+/// inside one, so the fraction cannot change which offset applies. `None` past
+/// year 9999.
+fn civil_seconds(naive: NaiveDateTime) -> Option<jiff::civil::DateTime> {
+    let seconds = naive.and_utc().timestamp();
+    let utc = jiff::Timestamp::from_second(seconds).ok()?;
+    Some(jiff::tz::Offset::UTC.to_datetime(utc))
 }
 
 /// The zoneless spellings [`parse_timestamp`] recognizes: ISO-8601 with a `T` or
@@ -494,6 +546,43 @@ mod tests {
         }
     }
 
+    /// The name is stored as written, so a lookup that forgave its case would
+    /// record a spelling the other bindings' databases refuse.
+    #[test]
+    fn a_zone_name_is_matched_exactly() {
+        for name in ["America/Denver", "Etc/UTC", "US/Mountain", "GMT"] {
+            assert!(lookup_zone(name).is_some(), "{name}");
+        }
+        for name in ["america/denver", "Etc/Unknown", "America/Denvr", ""] {
+            assert!(lookup_zone(name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_zone_resolves_both_sides_of_a_transition() {
+        let tz = lookup_zone("America/Denver").unwrap();
+        let at = |s: &str| {
+            resolve_in_zone(parse_zoneless(s).unwrap(), "America/Denver", &tz, s)
+                .map(|t| t.to_rfc3339())
+        };
+        assert_eq!(
+            at("2024-01-01T00:00:00").unwrap(),
+            "2024-01-01T07:00:00+00:00"
+        );
+        assert_eq!(
+            at("2024-07-01T00:00:00.250").unwrap(),
+            "2024-07-01T06:00:00.250+00:00"
+        );
+        assert!(
+            at("2024-03-10T02:30:00")
+                .unwrap_err()
+                .contains("does not exist")
+        );
+        let fold = at("2024-11-03T01:30:00").unwrap_err();
+        assert!(fold.contains("2024-11-03T07:30:00+00:00 and 2024-11-03T08:30:00+00:00"));
+        assert!(fold.contains("-06:00 or -07:00"));
+    }
+
     #[test]
     fn a_named_zone_is_now_accepted_as_itself() {
         // The refusal this replaced said a named zone would have to "either
@@ -501,12 +590,13 @@ mod tests {
         // Rejecting loudly, per row, with both candidates named, is the
         // acceptable half of that pair — see `resolve_in_zone` — so the zone is
         // now taken as a zone rather than collapsed onto one offset.
-        assert_eq!(
-            parse_time_spec("America/Denver").unwrap(),
-            TimeSpec::Zone(chrono_tz::America::Denver)
+        let denver = TimeSpec::Zone(
+            "America/Denver".into(),
+            lookup_zone("America/Denver").unwrap(),
         );
+        assert_eq!(parse_time_spec("America/Denver").unwrap(), denver);
         assert_eq!(
-            TimeSpec::Zone(chrono_tz::America::Denver).reference(),
+            denver.reference(),
             TimeReference::Zone("America/Denver".into())
         );
 

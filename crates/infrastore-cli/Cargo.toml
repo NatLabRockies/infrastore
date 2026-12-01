@@ -54,10 +54,9 @@ chrono = { workspace = true }
 # datetime, so `--assume-timezone America/Denver` has to resolve a wall clock
 # itself. Deliberately confined here -- it stays out of `infrastore-core`, and
 # therefore out of the Python wheel and the FFI cdylib, whose host languages
-# already ship a tz database. `filter-by-regex` would shrink the bundled
-# database and is wrong for a general-purpose CLI, which cannot know which zones
-# its users have.
-chrono-tz = "0.10"
+# already ship a tz database. Only the bundled database is enabled, so a zone
+# resolves the same way on every host rather than by whatever tzdata it has.
+jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
 clap = { workspace = true, features = ["env", "color"] }
 clap_complete = "4"
 csv = { workspace = true }
