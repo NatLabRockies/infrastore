@@ -5,6 +5,13 @@
 all-features = true
 
 [advisories]
+# An unmaintained notice with no patched version, not a vulnerability. `chrono`
+# is in `infrastore-core`'s public API, and every current release of arrow,
+# parquet and `power-openapi-models` requires it. Ignored by id, so a
+# vulnerability reported against it still fails the check.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no patched version, and arrow, parquet and power-openapi-models require it" },
+]
 
 [licenses]
 allow = [

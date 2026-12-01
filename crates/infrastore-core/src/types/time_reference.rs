@@ -146,7 +146,7 @@ impl TimeReference {
     /// fourth database gatekeeper over the three the bindings already ship,
     /// coupling legitimate data (a zone IANA added last month) to this crate's
     /// release cadence. The layers that *have* a database audit the name
-    /// instead — the CLI via `chrono-tz`, Python via `zoneinfo`, Julia via
+    /// instead — the CLI via `jiff`, Python via `zoneinfo`, Julia via
     /// `TimeZones` — and store it either way. The CLI warns when a descriptor
     /// declares a name it does not recognize; `infrastore store-info` marks any
     /// such name in an existing store, which is what makes a typo findable in

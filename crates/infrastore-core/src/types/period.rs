@@ -757,7 +757,7 @@ mod tests {
     // The DST cases below are spelled as the UTC instants a Denver local grid
     // actually lands on, hard-coded rather than derived: the core has no
     // time-zone database, and pinning the instants is what makes these tests a
-    // statement about the store's rule rather than about chrono-tz's data.
+    // statement about the store's rule rather than about jiff's data.
 
     #[test]
     fn infer_reads_a_fixed_grid() {

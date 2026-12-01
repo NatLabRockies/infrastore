@@ -5,6 +5,8 @@ use chrono::{DateTime, FixedOffset, Utc};
 use infrastore_core::{FeatureValue, Features, TimeReference, TimeSeriesMetadata};
 use serde_json::Value;
 
+use crate::parse::{lookup_zone, zone_offset_at};
+
 /// How many leading hex characters of a content hash the table views show.
 ///
 /// A full hash is 64 characters and would dominate any table. 12 is the git
@@ -113,10 +115,12 @@ pub fn render_timestamp(t: DateTime<Utc>, reference: Option<&TimeReference>) -> 
             Some(offset) => t.with_timezone(&offset).to_rfc3339(),
             None => t.to_rfc3339(),
         },
-        Some(TimeReference::Zone(name)) => match name.parse::<chrono_tz::Tz>() {
-            Ok(tz) => t.with_timezone(&tz).to_rfc3339(),
-            Err(_) => t.to_rfc3339(),
-        },
+        Some(TimeReference::Zone(name)) => {
+            match lookup_zone(name).and_then(|tz| zone_offset_at(&tz, t)) {
+                Some(offset) => t.with_timezone(&offset).to_rfc3339(),
+                None => t.to_rfc3339(),
+            }
+        }
     }
 }
 
@@ -147,7 +151,7 @@ pub fn reference_cell(reference: Option<&TimeReference>) -> String {
 /// one command rather than at some later read in some other language.
 pub fn zone_is_known(reference: &TimeReference) -> bool {
     match reference {
-        TimeReference::Zone(name) => name.parse::<chrono_tz::Tz>().is_ok(),
+        TimeReference::Zone(name) => lookup_zone(name).is_some(),
         _ => true,
     }
 }

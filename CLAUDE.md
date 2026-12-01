@@ -261,7 +261,7 @@ by `read_by_ids` / `read_by_ids_range` and `build_static_reader`, with `ListFilt
 not a grid**: `Period::Months` still steps on the UTC calendar (warned about when it meets a zoned
 reference), and a local-clock grid belongs in `NonSequentialTimeSeries`. The core validates a zone
 name's _shape_ only and never resolves it — no tz database; existence is audited by the layers that
-have one (the CLI via `chrono-tz`, Python via `zoneinfo`, Julia via `TimeZones`) and reported by
+have one (the CLI via `jiff`, Python via `zoneinfo`, Julia via `TimeZones`) and reported by
 `store-info`. The CLI is the one place that runs local → instant, so `--assume-timezone <IANA name>`
 refuses the skipped and repeated wall clocks per row rather than guessing. Python ships type stubs
 (`infrastore.pyi` + a pytest drift guard), a full exception hierarchy, keyword-only optional

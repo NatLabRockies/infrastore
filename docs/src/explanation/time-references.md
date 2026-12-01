@@ -118,18 +118,17 @@ Two caveats belong here rather than in the type. Rendering a named zone is
 already-stored instant — the store records the instant, and the label is a rendering hint. And a
 zone name's **existence is audited, never gated**: the core checks only that a name is shaped like
 an IANA name and cannot be read as an offset or as either literal. Every layer that _has_ a database
-— the CLI via `chrono-tz`, Python via `zoneinfo`, Julia via `TimeZones` — warns on a name it does
-not recognize and stores it anyway, and `infrastore store-info` reports the catalog's distinct
-spellings with unrecognized zones flagged. Gating would turn a rare read-time error into a
-write-time error coupled to _our_ release cadence: when IANA adds a zone, a caller whose own
-database already has it would be refused until they upgraded.
+— the CLI via `jiff`, Python via `zoneinfo`, Julia via `TimeZones` — warns on a name it does not
+recognize and stores it anyway, and `infrastore store-info` reports the catalog's distinct spellings
+with unrecognized zones flagged. Gating would turn a rare read-time error into a write-time error
+coupled to _our_ release cadence: when IANA adds a zone, a caller whose own database already has it
+would be refused until they upgraded.
 
 ## The CLI is where local → instant actually happens
 
 Every other binding is handed an already-resolved datetime. The CLI is handed text, so
 `--assume-timezone America/Denver` over a zoneless column is the one place in the system that runs
-local → instant itself, and `chrono-tz` answers in three values — each with its own behavior, per
-row:
+local → instant itself, and `jiff` answers in three values — each with its own behavior, per row:
 
 | Result           | Meaning                         | CLI behavior                                  |
 | ---------------- | ------------------------------- | --------------------------------------------- |
