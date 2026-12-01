@@ -2520,6 +2520,14 @@ mod tests {
         let mut store = Store::create(None, true).unwrap();
         add_det(&mut store, 1, "gen", 2, 3, vec![], &[0.0; 6]);
 
+        // A length is no part of a window timeline.
+        assert!(
+            store
+                .build_forecast_reader(forecast_filter().length(2))
+                .unwrap_err()
+                .to_string()
+                .contains("length")
+        );
         // No forecast type in the filter.
         assert!(
             store

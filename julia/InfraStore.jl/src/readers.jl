@@ -622,8 +622,7 @@ end
     build_forecast_reader(store, time_series_type; resolution, owner_id=nothing,
                           owner_category=nothing, owner_type=nothing, name=nothing, name_glob=nothing,
                           features=nothing, features_exact=false, component_field=nothing,
-                          zoneless=nothing, initial_timestamp=nothing, length=nothing,
-                          interval=nothing)
+                          zoneless=nothing, initial_timestamp=nothing, interval=nothing)
 
 Build a [`ForecastReader`] over forecasts of `time_series_type` (a Julia type:
 `Deterministic`, `Probabilistic`, `Scenarios`, or `DeterministicSingleTimeSeries`).
@@ -633,13 +632,9 @@ A `Deterministic` reader is abstract — it also includes
 timeline, so pass `interval` (a `Period`) when the store holds forecasts at
 several intervals for that resolution.
 
-`length` is not the window count: it matches the stored array's first axis, as
-[`list_metadata`](@ref) describes. A `Deterministic` reader given the horizon's
-length therefore leaves out derived `DeterministicSingleTimeSeries` rows, which
-carry their source's length.
-
 The remaining keywords are [`list_metadata`](@ref)'s filters, `name_glob` (a
-case-sensitive SQLite `GLOB` pattern over the name) included.
+case-sensitive SQLite `GLOB` pattern over the name) included. `length` is not
+among them: it is no part of a window timeline.
 """
 function build_forecast_reader(
     store::Store,
@@ -655,7 +650,6 @@ function build_forecast_reader(
     component_field::Union{Nothing, AbstractString}=nothing,
     zoneless::Union{Nothing, Bool}=nothing,
     initial_timestamp=nothing,
-    length::Union{Nothing, Integer}=nothing,
     interval::Union{Nothing, Period}=nothing,
 )
     type_code = _int_for_type(time_series_type)
@@ -666,8 +660,7 @@ function build_forecast_reader(
     # naming the series that disagree.
     code = _with_filter(;
         owner_id, owner_category, owner_type, name, name_glob, resolution, features,
-        features_exact, component_field, zoneless, initial_timestamp, length,
-        interval,
+        features_exact, component_field, zoneless, initial_timestamp, interval,
     ) do filter
         @ccall libinfrastore.infrastore_store_build_forecast_reader(
             store::Ptr{Cvoid},

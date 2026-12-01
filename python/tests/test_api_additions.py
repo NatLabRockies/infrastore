@@ -304,6 +304,9 @@ def test_forecast_reader_interval():
         assert len(reader.entries()) == 1
         store.forecast_read(reader, _t0() + 2 * hour)
         np.testing.assert_array_equal(reader.entry_values(0), [101.0, 104.0])
+    # A length is no part of a window timeline.
+    with pytest.raises(TypeError, match="length"):
+        store.build_forecast_reader(TimeSeriesType.Deterministic, hour, length=2)
 
 
 def test_forecast_reader():

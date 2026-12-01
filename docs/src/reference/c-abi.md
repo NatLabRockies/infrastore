@@ -887,8 +887,8 @@ typedef struct InfraStoreFilter {
 
 `length` matches the stored array's first axis: steps for a static series, horizon steps for a
 `Deterministic`, percentiles for a `Probabilistic`, scenarios for a `Scenarios`, and the source
-series' step count for a `DeterministicSingleTimeSeries`. A reader over `Deterministic` also matches
-derived rows, so a `length` of the horizon excludes them.
+series' step count for a `DeterministicSingleTimeSeries`. `infrastore_store_build_forecast_reader`
+refuses a filter that sets it.
 
 Every row carries the hex `data_hash` of the array it resolves to, and rows that share a stored
 array share it — so grouping a listing by `data_hash` discovers which time series share their

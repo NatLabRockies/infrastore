@@ -1128,7 +1128,6 @@ def build_forecast_reader(
     component_field: str | None = None,
     zoneless: bool | None = None,
     initial_timestamp: datetime | None = None,
-    length: int | None = None,
     interval: timedelta | str | None = None,  # pick one timeline when several share the resolution
     features: dict[str, int | float | bool | str] | None = None,
     features_exact: bool = False,          # `features` as the whole set, not a subset
@@ -1142,13 +1141,9 @@ def forecast_read(self, reader: ForecastReader, when: datetime) -> None: ...
 its timeline is the timestamp vector its cohort shares instead. Likewise for
 `TimeSeriesType.PersistentTimeSeries`, whose timeline is the union of its columns' breakpoints.
 Forecasts matched by `build_forecast_reader` must share one window timeline; pass `interval` to pick
-one when the store holds several at the same resolution. On a forecast, `length` does not select a
-timeline: it matches the stored array's first axis, not the window `count`. That axis is the horizon
-steps of a `Deterministic`, the percentiles of a `Probabilistic`, the scenarios of a `Scenarios`,
-and the _source_ series' step count for a `DeterministicSingleTimeSeries` — so it can exclude
-derived forecasts from a `Deterministic` reader. `static_read` / `forecast_read` fill the reader's
-buffers in place and return `None`; passing a `when` that is off the reader's timeline raises
-`InvalidParameterError`.
+one when the store holds several at the same resolution. It takes no `length`, which is no part of a
+window timeline. `static_read` / `forecast_read` fill the reader's buffers in place and return
+`None`; passing a `when` that is off the reader's timeline raises `InvalidParameterError`.
 
 ### `StaticReader`
 

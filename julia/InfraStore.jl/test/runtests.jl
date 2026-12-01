@@ -1844,6 +1844,10 @@ end
     @test length(forecast_entries(r)) == 1
     forecast_read!(r, t0 + Hour(2))
     @test forecast_values(r, 1) == [103.0, 104.0]
+    # A length is no part of a window timeline.
+    @test_throws MethodError build_forecast_reader(
+        store, Deterministic; resolution=Hour(1), length=2
+    )
 end
 
 @testset "ForecastReader: Deterministic reader includes DST identically" begin

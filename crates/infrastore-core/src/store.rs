@@ -102,8 +102,8 @@ pub struct ListFilter {
     /// [`Self::initial_timestamp`]. For a forecast it is *not* the window count:
     /// horizon steps for `Deterministic`, percentiles for `Probabilistic`,
     /// scenarios for `Scenarios`, and the source series' step count for
-    /// `DeterministicSingleTimeSeries` — so on an abstract `Deterministic`
-    /// selection it can match the dense rows and exclude the derived ones.
+    /// `DeterministicSingleTimeSeries`. [`Store::build_forecast_reader`] refuses
+    /// it for that reason.
     pub length: Option<usize>,
     pub interval: Option<Period>,
     pub features: Option<Features>,
@@ -3954,7 +3954,8 @@ impl Store {
     /// — per [`TimeSeriesType::accepts`]; `Probabilistic` and `Scenarios` are
     /// exact. All matched forecasts must share one window timeline
     /// (`initial_timestamp` + `interval` + `count`); this is validated and
-    /// errors on divergence. Drive with [`Self::forecast_read`]. See
+    /// errors on divergence. A filter that sets `length` is refused: it is no
+    /// part of a window timeline. Drive with [`Self::forecast_read`]. See
     /// [`crate::reader`].
     pub fn build_forecast_reader(&self, mut filter: ListFilter) -> Result<ForecastReader> {
         let reported = match filter.time_series_type {
@@ -3981,6 +3982,16 @@ impl Store {
         if filter.resolution.is_none() {
             return Err(TimeSeriesError::InvalidParameter(
                 "build_forecast_reader requires a resolution filter (one resolution per reader)"
+                    .into(),
+            ));
+        }
+        // Refused rather than ignored: `length` is the stored array's first axis,
+        // which is part of no window timeline and means something different for
+        // each forecast type.
+        if filter.length.is_some() {
+            return Err(TimeSeriesError::InvalidParameter(
+                "build_forecast_reader does not take a length filter: a forecast's timeline is \
+                 its initial_timestamp, interval, and count"
                     .into(),
             ));
         }

@@ -978,7 +978,6 @@ class Store:
         component_field: str | None = None,
         zoneless: bool | None = None,
         initial_timestamp: datetime | None = None,
-        length: int | None = None,
         interval: Period | None = None,
         features: dict[str, int | float | bool | str] | None = None,
         features_exact: bool = False,

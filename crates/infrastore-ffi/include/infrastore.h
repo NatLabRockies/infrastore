@@ -2602,8 +2602,10 @@ void infrastore_static_reader_free(struct InfraStoreStaticReaderHandle *reader);
 
 /**
  * Build a [`InfraStoreForecastReaderHandle`] over the forecasts matching the filter.
- * The filter is `infrastore_store_list_metadata`'s in full, `name_glob` and
- * `interval` included. `time_series_type` must be a forecast type; a
+ * The filter is `infrastore_store_list_metadata`'s, `name_glob` and `interval`
+ * included, except that one with `has_length` set is refused
+ * (`INFRASTORE_ERR_INVALID_PARAMETER`): a length is no part of a window
+ * timeline. `time_series_type` must be a forecast type; a
  * `Deterministic` reader also includes `DeterministicSingleTimeSeries`,
  * matching the read request rule. A filter whose own `has_time_series_type`
  * names a different type is refused (`INFRASTORE_ERR_INVALID_PARAMETER`).
