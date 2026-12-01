@@ -14,7 +14,7 @@
     export_time_series_associations_openapi(store; owner_id=nothing,
         owner_category=nothing, time_series_type=nothing, name=nothing,
         resolution=nothing, interval=nothing, features=nothing,
-        features_exact=false, component_field=nothing) -> String
+        features_exact=false, component_field=nothing, owner_type=nothing) -> String
 
 Export `time_series_associations` matching the filter (the same filter
 keywords as [`list_metadata`](@ref)) as a sorted OpenAPI-row JSON array.
@@ -37,10 +37,12 @@ function export_time_series_associations_openapi(
     component_field=nothing,
     initial_timestamp=nothing,
     length=nothing,
+    owner_type=nothing,
 )
     return _with_filter(;
         owner_id, owner_category, time_series_type, name, resolution, interval,
         features, features_exact, component_field, initial_timestamp, length,
+        owner_type,
     ) do filter
         return _owned_str(
             (out_json, out_len) ->

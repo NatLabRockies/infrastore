@@ -879,9 +879,16 @@ typedef struct InfraStoreFilter {
   const char *component_field;  /* exact, case-sensitive; a row declaring none matches no value */
   bool has_zoneless;         bool zoneless;            /* which timestamp-spelling group */
   bool has_initial_timestamp; int64_t initial_timestamp_ms;
-  bool has_length;           uint64_t length;
+  bool has_length;           uint64_t length;          /* stored array's first axis; not a window
+                                                          count -- see below */
+  const char *owner_type;       /* exact, case-sensitive; the owner's concrete type name */
 } InfraStoreFilter;
 ```
+
+`length` matches the stored array's first axis: steps for a static series, horizon steps for a
+`Deterministic`, percentiles for a `Probabilistic`, scenarios for a `Scenarios`, and the source
+series' step count for a `DeterministicSingleTimeSeries`. A reader over `Deterministic` also matches
+derived rows, so a `length` of the horizon excludes them.
 
 Every row carries the hex `data_hash` of the array it resolves to, and rows that share a stored
 array share it — so grouping a listing by `data_hash` discovers which time series share their

@@ -196,8 +196,8 @@ end
 """
     build_static_reader(store; resolution=nothing, window_start=nothing,
                         window_length=nothing, time_series_type=SingleTimeSeries,
-                        owner_id=nothing, owner_category=nothing, name=nothing,
-                        name_glob=nothing, features=nothing, features_exact=false,
+                        owner_id=nothing, owner_category=nothing, owner_type=nothing,
+                        name=nothing, name_glob=nothing, features=nothing, features_exact=false,
                         component_field=nothing, zoneless=nothing,
                         initial_timestamp=nothing, length=nothing)
 
@@ -254,6 +254,7 @@ function build_static_reader(
     time_series_type::Type=SingleTimeSeries,
     owner_id::Union{Nothing, Integer}=nothing,
     owner_category::Union{Nothing, OwnerCategory}=nothing,
+    owner_type::Union{Nothing, AbstractString}=nothing,
     name::Union{Nothing, AbstractString}=nothing,
     name_glob::Union{Nothing, AbstractString}=nothing,
     features::Union{Nothing, AbstractDict}=nothing,
@@ -286,7 +287,7 @@ function build_static_reader(
     # the core refuses a cohort that spans both coherence groups either way,
     # naming the series that disagree.
     code = _with_filter(;
-        owner_id, owner_category, name, name_glob, resolution, features,
+        owner_id, owner_category, owner_type, name, name_glob, resolution, features,
         features_exact, component_field, zoneless, initial_timestamp, length,
     ) do filter
         @ccall libinfrastore.infrastore_store_build_static_reader(
@@ -619,7 +620,7 @@ end
 
 """
     build_forecast_reader(store, time_series_type; resolution, owner_id=nothing,
-                          owner_category=nothing, name=nothing, name_glob=nothing,
+                          owner_category=nothing, owner_type=nothing, name=nothing, name_glob=nothing,
                           features=nothing, features_exact=false, component_field=nothing,
                           zoneless=nothing, initial_timestamp=nothing, length=nothing,
                           interval=nothing)
@@ -632,6 +633,11 @@ A `Deterministic` reader is abstract — it also includes
 timeline, so pass `interval` (a `Period`) when the store holds forecasts at
 several intervals for that resolution.
 
+`length` is not the window count: it matches the stored array's first axis, as
+[`list_metadata`](@ref) describes. A `Deterministic` reader given the horizon's
+length therefore leaves out derived `DeterministicSingleTimeSeries` rows, which
+carry their source's length.
+
 The remaining keywords are [`list_metadata`](@ref)'s filters, `name_glob` (a
 case-sensitive SQLite `GLOB` pattern over the name) included.
 """
@@ -641,6 +647,7 @@ function build_forecast_reader(
     resolution::Period,
     owner_id::Union{Nothing, Integer}=nothing,
     owner_category::Union{Nothing, OwnerCategory}=nothing,
+    owner_type::Union{Nothing, AbstractString}=nothing,
     name::Union{Nothing, AbstractString}=nothing,
     name_glob::Union{Nothing, AbstractString}=nothing,
     features::Union{Nothing, AbstractDict}=nothing,
@@ -658,7 +665,7 @@ function build_forecast_reader(
     # the core refuses a cohort that spans both coherence groups either way,
     # naming the series that disagree.
     code = _with_filter(;
-        owner_id, owner_category, name, name_glob, resolution, features,
+        owner_id, owner_category, owner_type, name, name_glob, resolution, features,
         features_exact, component_field, zoneless, initial_timestamp, length,
         interval,
     ) do filter

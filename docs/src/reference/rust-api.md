@@ -703,8 +703,11 @@ Uniformity — where it is required — is validated at build, so there is no pr
 the three cases. `build_forecast_reader` requires a forecast type and a resolution; a
 `Deterministic` reader is abstract (also matches `DeterministicSingleTimeSeries`), and all matched
 forecasts must share one window timeline (`initial_timestamp` + `interval` + `count`). Narrow by
-`ListFilter::interval` when several intervals share the resolution. `static_read` / `forecast_read`
-error (never clamp) if `at` is off the grid/timeline.
+`ListFilter::interval` when several intervals share the resolution; `ListFilter::length` matches the
+stored array's first axis, not the window `count`: horizon steps for `Deterministic`, percentiles
+for `Probabilistic`, scenarios for `Scenarios`, and the _source_ series' step count for
+`DeterministicSingleTimeSeries`, so it can exclude derived forecasts from a `Deterministic` reader.
+`static_read` / `forecast_read` error (never clamp) if `at` is off the grid/timeline.
 
 **A read is all-or-nothing.** It spans every group (or slot), so a failure anywhere leaves the
 reader wholly empty rather than holding the new timestamp's values in the groups it reached and the

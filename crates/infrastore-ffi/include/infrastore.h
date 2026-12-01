@@ -244,7 +244,15 @@ typedef struct InfraStoreFilter {
   bool has_initial_timestamp;
   int64_t initial_timestamp_ms;
   bool has_length;
+  /**
+   * The stored array's first axis, whatever that is for the row's type: see
+   * `ListFilter::length`.
+   */
   uint64_t length;
+  /**
+   * Exact, case-sensitive match on the owner's concrete type name.
+   */
+  const char *owner_type;
 } InfraStoreFilter;
 
 /**
@@ -1567,6 +1575,8 @@ int32_t infrastore_store_list_metadata_by_ids(const struct InfraStore *handle,
  * - `component_field` (null = no filter; exact, case-sensitive match on the
  *   owning component's field. A row that declares none matches no value, so
  *   this cannot select the rows that left it unset.)
+ * - `owner_type` (null = no filter; exact, case-sensitive match on the owner's
+ *   concrete type name)
  *
  * Each row carries `id`, the association id the catalog filed it under (the
  * same id `infrastore_store_add_batch` returns) — the address every read and

@@ -1142,9 +1142,13 @@ def forecast_read(self, reader: ForecastReader, when: datetime) -> None: ...
 its timeline is the timestamp vector its cohort shares instead. Likewise for
 `TimeSeriesType.PersistentTimeSeries`, whose timeline is the union of its columns' breakpoints.
 Forecasts matched by `build_forecast_reader` must share one window timeline; pass `interval` to pick
-one when the store holds several at the same resolution. `static_read` / `forecast_read` fill the
-reader's buffers in place and return `None`; passing a `when` that is off the reader's timeline
-raises `InvalidParameterError`.
+one when the store holds several at the same resolution. On a forecast, `length` does not select a
+timeline: it matches the stored array's first axis, not the window `count`. That axis is the horizon
+steps of a `Deterministic`, the percentiles of a `Probabilistic`, the scenarios of a `Scenarios`,
+and the _source_ series' step count for a `DeterministicSingleTimeSeries` — so it can exclude
+derived forecasts from a `Deterministic` reader. `static_read` / `forecast_read` fill the reader's
+buffers in place and return `None`; passing a `when` that is off the reader's timeline raises
+`InvalidParameterError`.
 
 ### `StaticReader`
 

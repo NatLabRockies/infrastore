@@ -97,8 +97,13 @@ pub struct ListFilter {
     /// match no value at all, the same SQL-equality trap
     /// [`Self::component_field`] documents.
     pub initial_timestamp: Option<chrono::DateTime<chrono::Utc>>,
-    /// Exact match on a static series' step count. The third of the grid triple;
-    /// see [`Self::initial_timestamp`].
+    /// Exact match on the stored array's first axis. For a static series that is
+    /// its step count, the third of the grid triple; see
+    /// [`Self::initial_timestamp`]. For a forecast it is *not* the window count:
+    /// horizon steps for `Deterministic`, percentiles for `Probabilistic`,
+    /// scenarios for `Scenarios`, and the source series' step count for
+    /// `DeterministicSingleTimeSeries` — so on an abstract `Deterministic`
+    /// selection it can match the dense rows and exclude the derived ones.
     pub length: Option<usize>,
     pub interval: Option<Period>,
     pub features: Option<Features>,
