@@ -969,7 +969,9 @@ forecasts must share one window timeline (`initial_timestamp` + `interval` + `co
 build_forecast_reader(store, time_series_type::Type; resolution::Period,
                       owner_id=nothing, owner_category=nothing, name=nothing,
                       name_glob=nothing, features=Dict(), features_exact=false,
-                      component_field=nothing) -> ForecastReader
+                      component_field=nothing, zoneless=nothing,
+                      initial_timestamp=nothing, length=nothing,
+                      interval=nothing) -> ForecastReader
 
 forecast_timeline(reader)  -> ForecastTimeline
        # (initial_timestamp::DateTime, resolution::Period, interval::Period, count::Int)
@@ -996,6 +998,9 @@ slice along that axis, such as one time step's values, is contiguous in memory. 
 when you will decode or reorder the values anyway, or when you need a plain `Array`. A
 one-dimensional result is a `Vector` either way. The typed forms take `lazy` as `Val(true)` /
 `Val(false)`, so that the choice is part of the type and the result still infers.
+
+Matched forecasts must share one window timeline. Pass `interval` (a `Period`) to pick one when the
+store holds forecasts at several intervals for the same resolution.
 
 Valid read timestamps are `initial_timestamp + k·interval` for `k in 0:count-1` (each names the
 window forecast _from_ that instant). A window's shape is `[H, *E]` for `Deterministic` /

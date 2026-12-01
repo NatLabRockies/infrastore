@@ -1825,6 +1825,27 @@ end
     @test_throws InfraStore.InvalidParameterError forecast_read!(r, t0 + Hour(1))
 end
 
+@testset "ForecastReader: interval picks one timeline" begin
+    store = Store(in_memory=true)
+    t0 = DateTime(2031, 2, 1)
+    # Two forecasts whose identities differ only in interval.
+    for (hours, base) in ((1, 0.0), (2, 100.0))
+        data = reshape(collect(1.0:6.0), 2, 3) .+ base
+        add_time_series!(
+            store, 9, "Gen", Component,
+            Deterministic(t0, Hour(1), Hour(2), Hour(hours), 3, data, "pf"),
+        )
+    end
+    @test_throws InfraStore.InvalidParameterError build_forecast_reader(
+        store, Deterministic; resolution=Hour(1)
+    )
+    r = build_forecast_reader(store, Deterministic; resolution=Hour(1), interval=Hour(2))
+    @test forecast_timeline(r).interval == Millisecond(Hour(2))
+    @test length(forecast_entries(r)) == 1
+    forecast_read!(r, t0 + Hour(2))
+    @test forecast_values(r, 1) == [103.0, 104.0]
+end
+
 @testset "ForecastReader: Deterministic reader includes DST identically" begin
     store = Store(in_memory=true)
     t0 = DateTime(2031, 3, 1)

@@ -621,14 +621,16 @@ end
     build_forecast_reader(store, time_series_type; resolution, owner_id=nothing,
                           owner_category=nothing, name=nothing, name_glob=nothing,
                           features=nothing, features_exact=false, component_field=nothing,
-                          zoneless=nothing, initial_timestamp=nothing, length=nothing)
+                          zoneless=nothing, initial_timestamp=nothing, length=nothing,
+                          interval=nothing)
 
 Build a [`ForecastReader`] over forecasts of `time_series_type` (a Julia type:
 `Deterministic`, `Probabilistic`, `Scenarios`, or `DeterministicSingleTimeSeries`).
 A `Deterministic` reader is abstract — it also includes
 `DeterministicSingleTimeSeries`, read into identical `[H, *E]` windows.
 `resolution` (a `Period`) is required; matched forecasts must share one window
-timeline.
+timeline, so pass `interval` (a `Period`) when the store holds forecasts at
+several intervals for that resolution.
 
 The remaining keywords are [`list_metadata`](@ref)'s filters, `name_glob` (a
 case-sensitive SQLite `GLOB` pattern over the name) included.
@@ -647,6 +649,7 @@ function build_forecast_reader(
     zoneless::Union{Nothing, Bool}=nothing,
     initial_timestamp=nothing,
     length::Union{Nothing, Integer}=nothing,
+    interval::Union{Nothing, Period}=nothing,
 )
     type_code = _int_for_type(time_series_type)
     out = Ref{Ptr{Cvoid}}(C_NULL)
@@ -657,6 +660,7 @@ function build_forecast_reader(
     code = _with_filter(;
         owner_id, owner_category, name, name_glob, resolution, features,
         features_exact, component_field, zoneless, initial_timestamp, length,
+        interval,
     ) do filter
         @ccall libinfrastore.infrastore_store_build_forecast_reader(
             store::Ptr{Cvoid},

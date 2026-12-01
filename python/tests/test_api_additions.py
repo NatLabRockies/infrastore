@@ -282,6 +282,30 @@ def test_static_reader_over_an_irregular_cohort():
         )
 
 
+def test_forecast_reader_interval():
+    """Two forecasts differing only in interval: `interval` picks the timeline."""
+    store = Store.create(in_memory=True)
+    hour = timedelta(hours=1)
+    for hours, base in ((1, 0.0), (2, 100.0)):
+        values = np.arange(6, dtype=np.float64).reshape(2, 3) + base
+        store.add_time_series(
+            1,
+            "Generator",
+            OwnerCategory.Component,
+            Deterministic(_t0(), hour, 2 * hour, hours * hour, 3, values, "fc"),
+        )
+    with pytest.raises(InvalidParameterError, match="uniform window timeline"):
+        store.build_forecast_reader(TimeSeriesType.Deterministic, hour)
+    for interval in (2 * hour, "PT2H"):
+        reader = store.build_forecast_reader(
+            TimeSeriesType.Deterministic, hour, interval=interval
+        )
+        assert reader.timeline()["interval"] == "PT2H"
+        assert len(reader.entries()) == 1
+        store.forecast_read(reader, _t0() + 2 * hour)
+        np.testing.assert_array_equal(reader.entry_values(0), [101.0, 104.0])
+
+
 def test_forecast_reader():
     store = Store.create(in_memory=True)
     store.add_time_series(owner_id=1, owner_type="Generator",

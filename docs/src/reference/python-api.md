@@ -1126,6 +1126,10 @@ def build_forecast_reader(
     name: str | None = None,
     name_glob: str | None = None,
     component_field: str | None = None,
+    zoneless: bool | None = None,
+    initial_timestamp: datetime | None = None,
+    length: int | None = None,
+    interval: timedelta | str | None = None,  # pick one timeline when several share the resolution
     features: dict[str, int | float | bool | str] | None = None,
     features_exact: bool = False,          # `features` as the whole set, not a subset
 ) -> ForecastReader: ...
@@ -1137,8 +1141,10 @@ def forecast_read(self, reader: ForecastReader, when: datetime) -> None: ...
 `time_series_type=TimeSeriesType.NonSequentialTimeSeries`: an irregular series has no resolution, so
 its timeline is the timestamp vector its cohort shares instead. Likewise for
 `TimeSeriesType.PersistentTimeSeries`, whose timeline is the union of its columns' breakpoints.
-`static_read` / `forecast_read` fill the reader's buffers in place and return `None`; passing a
-`when` that is off the reader's timeline raises `InvalidParameterError`.
+Forecasts matched by `build_forecast_reader` must share one window timeline; pass `interval` to pick
+one when the store holds several at the same resolution. `static_read` / `forecast_read` fill the
+reader's buffers in place and return `None`; passing a `when` that is off the reader's timeline
+raises `InvalidParameterError`.
 
 ### `StaticReader`
 

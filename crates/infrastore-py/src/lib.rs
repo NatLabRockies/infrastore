@@ -4205,8 +4205,9 @@ impl PyStore {
     /// Build a `ForecastReader` over the forecasts of `time_series_type` matching
     /// the filter. A `resolution` is required; a `Deterministic` reader also
     /// includes `DeterministicSingleTimeSeries`, matching the read request rule.
-    /// Drive it with `forecast_read`.
-    #[pyo3(signature = (time_series_type, resolution, *, owner_id=None, owner_category=None, owner_type=None, name=None, name_glob=None, component_field=None, zoneless=None, initial_timestamp=None, length=None, features=None, features_exact=false))]
+    /// Matched forecasts must share one window timeline; `interval` picks one when
+    /// the store holds several at that resolution. Drive it with `forecast_read`.
+    #[pyo3(signature = (time_series_type, resolution, *, owner_id=None, owner_category=None, owner_type=None, name=None, name_glob=None, component_field=None, zoneless=None, initial_timestamp=None, length=None, interval=None, features=None, features_exact=false))]
     #[allow(clippy::too_many_arguments)]
     fn build_forecast_reader(
         &self,
@@ -4221,6 +4222,7 @@ impl PyStore {
         zoneless: Option<bool>,
         initial_timestamp: Option<PyInstant>,
         length: Option<usize>,
+        interval: Option<Bound<'_, PyAny>>,
         features: Option<&Bound<'_, PyDict>>,
         features_exact: bool,
     ) -> PyResult<PyForecastReader> {
@@ -4236,7 +4238,7 @@ impl PyStore {
             Some(resolution),
             initial_timestamp,
             length,
-            None,
+            interval,
             features,
             features_exact,
         )?;
