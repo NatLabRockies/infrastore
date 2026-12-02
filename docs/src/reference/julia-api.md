@@ -866,9 +866,9 @@ are partitioned into `(dtype, element_shape)` groups, and each group's values co
 build_static_reader(store; resolution::Union{Nothing,Period}=nothing,
                     window_start=nothing, window_length=nothing,
                     time_series_type::Type=SingleTimeSeries, owner_id=nothing,
-                    owner_category=nothing, name=nothing, name_glob=nothing,
+                    owner_category=nothing, owner_type=nothing, name=nothing, name_glob=nothing,
                     features=Dict(), features_exact=false, component_field=nothing,
-                    initial_timestamp=nothing, length=nothing) -> StaticReader
+                    zoneless=nothing, initial_timestamp=nothing, length=nothing) -> StaticReader
 
 static_grid(reader)       -> StaticGrid  # .initial_timestamp, .resolution (or nothing), .length
 static_timestamps(reader) -> Vector{DateTime}  # every instant on the timeline, in order
@@ -967,9 +967,10 @@ forecasts must share one window timeline (`initial_timestamp` + `interval` + `co
 
 ```julia
 build_forecast_reader(store, time_series_type::Type; resolution::Period,
-                      owner_id=nothing, owner_category=nothing, name=nothing,
+                      owner_id=nothing, owner_category=nothing, owner_type=nothing, name=nothing,
                       name_glob=nothing, features=Dict(), features_exact=false,
-                      component_field=nothing) -> ForecastReader
+                      component_field=nothing, zoneless=nothing,
+                      initial_timestamp=nothing, interval=nothing) -> ForecastReader
 
 forecast_timeline(reader)  -> ForecastTimeline
        # (initial_timestamp::DateTime, resolution::Period, interval::Period, count::Int)
@@ -996,6 +997,9 @@ slice along that axis, such as one time step's values, is contiguous in memory. 
 when you will decode or reorder the values anyway, or when you need a plain `Array`. A
 one-dimensional result is a `Vector` either way. The typed forms take `lazy` as `Val(true)` /
 `Val(false)`, so that the choice is part of the type and the result still infers.
+
+Matched forecasts must share one window timeline. Pass `interval` (a `Period`) to pick one when the
+store holds forecasts at several intervals for the same resolution.
 
 Valid read timestamps are `initial_timestamp + k·interval` for `k in 0:count-1` (each names the
 window forecast _from_ that instant). A window's shape is `[H, *E]` for `Deterministic` /
@@ -1096,10 +1100,10 @@ close!(store) -> Nothing
 ```
 
 ```julia
-list_metadata(store; owner_id=nothing, owner_category=nothing, time_series_type=nothing,
-              name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
-              features=nothing, features_exact=false, component_field=nothing,
-              zoneless=nothing) -> Vector{TimeSeriesMetadata}
+list_metadata(store; owner_id=nothing, owner_category=nothing, owner_type=nothing,
+              time_series_type=nothing, name=nothing, name_glob=nothing, resolution=nothing,
+              interval=nothing, features=nothing, features_exact=false, component_field=nothing,
+              zoneless=nothing, initial_timestamp=nothing, length=nothing) -> Vector{TimeSeriesMetadata}
 ```
 
 `list_metadata` is the package's one **identify** entry point: it returns a full
@@ -1110,6 +1114,7 @@ a row's type are `nothing`. All the filters are optional and independent, and co
 conjunction; with none set the whole store is listed:
 
 - `owner_id`, `owner_category` — scope to one owner.
+- `owner_type` — exact, case-sensitive match on the owner's concrete type name (e.g. `"Generator"`).
 - `time_series_type` — the Julia type (`SingleTimeSeries`, `Deterministic`, …), the same value the
   `time_series_type` field of a returned row carries. `Deterministic` additionally matches
   `DeterministicSingleTimeSeries` rows; each row still reports its own stored type, and passing
@@ -1127,10 +1132,14 @@ conjunction; with none set the whole store is listed:
   unset.
 - `zoneless` — the coherence group: `true` selects the wall-clock series, `false` the ones that name
   instants. The constructive remedy when a bulk read or a reader refuses a selection spanning both.
+- `initial_timestamp`, `length` — see [Selecting one grid](#selecting-one-grid). `length` matches
+  the stored array's first axis: steps for a static series, horizon steps for `Deterministic`,
+  percentiles for `Probabilistic`, scenarios for `Scenarios`, and the _source_ series' step count
+  for `DeterministicSingleTimeSeries`. `build_forecast_reader` does not take it.
 
 ```julia
-has_any_time_series(store; owner_id=nothing, owner_category=nothing, time_series_type=nothing,
-                    name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
+has_any_time_series(store; owner_id=nothing, owner_category=nothing, owner_type=nothing,
+                    time_series_type=nothing, name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
                     features=Dict(), features_exact=false, component_field=nothing) -> Bool
 ```
 

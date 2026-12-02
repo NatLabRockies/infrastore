@@ -594,7 +594,7 @@ pub struct MetadataFilter {
     /// lives. Compared as text against the column, which every writer fills
     /// with `DateTime<Utc>::to_rfc3339`, so equal instants are equal strings.
     pub initial_timestamp: Option<DateTime<Utc>>,
-    /// Exact match on a static series' step count; the third of the grid triple.
+    /// Exact match on the stored array's first axis; see [`crate::ListFilter::length`].
     pub length: Option<usize>,
     /// Forecast window interval. When set, restricts to rows with exactly this
     /// interval (part of the identity); `None` does not filter on interval.

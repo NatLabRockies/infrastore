@@ -190,6 +190,7 @@ struct FilterRecord
     initial_timestamp_ms::Int64
     has_length::Bool
     length::UInt64
+    owner_type::Ptr{Cchar}
 end
 
 _cptr(::Nothing) = Ptr{Cchar}(C_NULL)
@@ -220,6 +221,7 @@ function _with_filter(
     zoneless::Union{Nothing, Bool}=nothing,
     initial_timestamp=nothing,
     length=nothing,
+    owner_type=nothing,
 )
     name_s = name === nothing ? nothing : String(name)
     glob_s = name_glob === nothing ? nothing : String(name_glob)
@@ -228,7 +230,8 @@ function _with_filter(
     features_s =
         (features === nothing || isempty(features)) ? nothing : JSON.json(features)
     component_field_s = component_field === nothing ? nothing : String(component_field)
-    GC.@preserve name_s glob_s resolution_s interval_s features_s component_field_s begin
+    owner_type_s = owner_type === nothing ? nothing : String(owner_type)
+    GC.@preserve name_s glob_s resolution_s interval_s features_s component_field_s owner_type_s begin
         record = FilterRecord(
             owner_id !== nothing,
             owner_id === nothing ? Int64(0) : Int64(owner_id),
@@ -255,6 +258,7 @@ function _with_filter(
             initial_timestamp === nothing ? Int64(0) : _to_unix_ms(initial_timestamp),
             length !== nothing,
             length === nothing ? UInt64(0) : UInt64(length),
+            _cptr(owner_type_s),
         )
         return f(Ref(record))
     end
@@ -283,7 +287,9 @@ end
 
 """
     list_metadata(store; owner_id=nothing, owner_category=nothing, time_series_type=nothing,
-              name=nothing, resolution=nothing, interval=nothing, features=nothing) -> Vector{TimeSeriesMetadata}
+              owner_type=nothing, name=nothing, name_glob=nothing, resolution=nothing,
+              interval=nothing, features=nothing, features_exact=false, component_field=nothing,
+              zoneless=nothing, initial_timestamp=nothing, length=nothing) -> Vector{TimeSeriesMetadata}
 
 The catalog row of every stored time series matching the (all-optional,
 independent) filters, as [`TimeSeriesMetadata`](@ref)s. With no filter set the
@@ -296,6 +302,8 @@ is the one part of a row that costs a read per row, so a listing omits it and
 [`read_by_id`](@ref) returns the series with its axis.
 
 - `owner_id`, `owner_category` (an `OwnerCategory`) — scope to one owner.
+- `owner_type` — exact, case-sensitive match on the owner's concrete type name
+  (e.g. `"Generator"`).
 - `time_series_type` — the Julia type (`SingleTimeSeries`, `Deterministic`, ...).
   `Deterministic` also matches the `DeterministicSingleTimeSeries` rows that
   `transform_single_time_series!` derives; each row still reports its own stored
@@ -317,6 +325,11 @@ is the one part of a row that costs a read per row, so a listing omits it and
   match on a specific spelling, because those two groups are what the store's
   mixed-selection rules split on — one time bound, or one shared timestamp axis,
   cannot serve both.
+- `initial_timestamp` — exact match on the stored anchor.
+- `length` — exact match on the stored array's first axis: steps for a static
+  series, horizon steps for `Deterministic`, percentiles for `Probabilistic`,
+  scenarios for `Scenarios`, and the *source's* step count for
+  `DeterministicSingleTimeSeries`. Never the window count.
 """
 function list_metadata(store::Store; kwargs...)
     json = _filter_list_json(:infrastore_store_list_metadata, store; kwargs...)
@@ -446,8 +459,8 @@ end
 
 """
     has_any_time_series(store; owner_id=nothing, owner_category=nothing,
-                        time_series_type=nothing, name=nothing, resolution=nothing,
-                        interval=nothing, features=nothing) -> Bool
+                        owner_type=nothing, time_series_type=nothing, name=nothing,
+                        resolution=nothing, interval=nothing, features=nothing) -> Bool
 
 True iff at least one stored time series matches the filter — the existence
 probe over the same (all-optional, independent) filters as [`list_metadata`](@ref),

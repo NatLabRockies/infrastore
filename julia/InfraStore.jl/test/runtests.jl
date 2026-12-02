@@ -1825,6 +1825,31 @@ end
     @test_throws InfraStore.InvalidParameterError forecast_read!(r, t0 + Hour(1))
 end
 
+@testset "ForecastReader: interval picks one timeline" begin
+    store = Store(in_memory=true)
+    t0 = DateTime(2031, 2, 1)
+    # Two forecasts whose identities differ only in interval.
+    for (hours, base) in ((1, 0.0), (2, 100.0))
+        data = reshape(collect(1.0:6.0), 2, 3) .+ base
+        add_time_series!(
+            store, 9, "Gen", Component,
+            Deterministic(t0, Hour(1), Hour(2), Hour(hours), 3, data, "pf"),
+        )
+    end
+    @test_throws InfraStore.InvalidParameterError build_forecast_reader(
+        store, Deterministic; resolution=Hour(1)
+    )
+    r = build_forecast_reader(store, Deterministic; resolution=Hour(1), interval=Hour(2))
+    @test forecast_timeline(r).interval == Millisecond(Hour(2))
+    @test length(forecast_entries(r)) == 1
+    forecast_read!(r, t0 + Hour(2))
+    @test forecast_values(r, 1) == [103.0, 104.0]
+    # A length is no part of a window timeline.
+    @test_throws MethodError build_forecast_reader(
+        store, Deterministic; resolution=Hour(1), length=2
+    )
+end
+
 @testset "ForecastReader: Deterministic reader includes DST identically" begin
     store = Store(in_memory=true)
     t0 = DateTime(2031, 3, 1)
@@ -2206,6 +2231,59 @@ end
     # And it drives a removal.
     @test remove_by_filter!(store; name_glob="wind_*") == 2
     @test sort(list_names(store)) == ["Wind_speed", "solar_ghi"]
+end
+
+@testset "owner_type filter across the catalog and reader surface" begin
+    t0 = DateTime(2024, 1, 1)
+    res = Hour(1)
+    mktempdir() do dir
+        store = Store(path=joinpath(dir, "s.h5"))
+        for (owner, type) in [(1, "Generator"), (2, "Generator"), (3, "Load")]
+            add_time_series!(
+                store, owner, type, Component,
+                SingleTimeSeries(t0, res, collect(1.0:4.0), "p"),
+            )
+            add_time_series!(
+                store, owner, type, Component,
+                Deterministic(
+                    t0, res, Hour(2), res, 3, reshape(collect(1.0:6.0), 2, 3), "f"
+                ),
+            )
+        end
+
+        @test sort(
+            unique(m.owner_id for m in list_metadata(store; owner_type="Generator"))
+        ) ==
+            [1, 2]
+        # Exact and case-sensitive, and ANDed with the other filters.
+        @test isempty(list_metadata(store; owner_type="generator"))
+        @test isempty(list_metadata(store; owner_type="Load", owner_id=1))
+        @test list_names(store; owner_type="Load", time_series_type=SingleTimeSeries) ==
+            ["p"]
+        @test list_owner_types(store; owner_type="Load") == ["Load"]
+        @test has_any_time_series(store; owner_type="Load")
+        @test !has_any_time_series(store; owner_type="Bus")
+        # A `Cstring` would truncate at an embedded NUL.
+        @test_throws ArgumentError list_metadata(store; owner_type="Lo\0ad")
+
+        reader = build_static_reader(store; resolution=res, owner_type="Generator")
+        @test sum(length(g.ids) for g in reader.groups) == 2
+        forecasts = build_forecast_reader(
+            store, Deterministic; resolution=res, owner_type="Generator"
+        )
+        @test length(forecast_entries(forecasts)) == 2
+
+        rows = InfraStore.JSON.parse(
+            export_time_series_associations_openapi(store; owner_type="Load")
+        )
+        @test length(rows) == 2
+        exported = export_sqlite(store, joinpath(dir, "e.sqlite"); owner_type="Load")
+        @test sum(p.series for p in exported) == 2
+
+        @test remove_by_filter!(store; owner_type="Generator") == 4
+        @test list_owner_types(store) == ["Load"]
+        close!(store)
+    end
 end
 
 @testset "Phase 2 additions: units, time_range, discovery, bulk dispatch" begin

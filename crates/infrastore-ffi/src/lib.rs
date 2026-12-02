@@ -3827,6 +3827,8 @@ pub unsafe extern "C" fn infrastore_store_list_metadata_by_ids(
 /// - `component_field` (null = no filter; exact, case-sensitive match on the
 ///   owning component's field. A row that declares none matches no value, so
 ///   this cannot select the rows that left it unset.)
+/// - `owner_type` (null = no filter; exact, case-sensitive match on the owner's
+///   concrete type name)
 ///
 /// Each row carries `id`, the association id the catalog filed it under (the
 /// same id `infrastore_store_add_batch` returns) — the address every read and
@@ -3995,7 +3997,11 @@ pub struct InfraStoreFilter {
     pub has_initial_timestamp: bool,
     pub initial_timestamp_ms: i64,
     pub has_length: bool,
+    /// The stored array's first axis, whatever that is for the row's type: see
+    /// `ListFilter::length`.
     pub length: u64,
+    /// Exact, case-sensitive match on the owner's concrete type name.
+    pub owner_type: *const c_char,
 }
 
 impl Default for InfraStoreFilter {
@@ -4043,13 +4049,15 @@ unsafe fn build_filter(filter: *const InfraStoreFilter) -> Result<core_lib::List
         (f.name, "name", 0u8),
         (f.name_glob, "name_glob", 1),
         (f.component_field, "component_field", 2),
+        (f.owner_type, "owner_type", 3),
     ] {
         match unsafe { cstr_to_optional_string(ptr) } {
             Ok(Some(v)) => {
                 out = match set {
                     0 => out.name(v),
                     1 => out.name_glob(v),
-                    _ => out.component_field(v),
+                    2 => out.component_field(v),
+                    _ => out.owner_type(v),
                 }
             }
             Ok(None) => {}
@@ -6164,8 +6172,10 @@ pub unsafe extern "C" fn infrastore_static_reader_free(reader: *mut InfraStoreSt
 // ---- ForecastReader -------------------------------------------------------
 
 /// Build a [`InfraStoreForecastReaderHandle`] over the forecasts matching the filter.
-/// The filter is `infrastore_store_list_metadata`'s in full, `name_glob` and
-/// `interval` included. `time_series_type` must be a forecast type; a
+/// The filter is `infrastore_store_list_metadata`'s, `name_glob` and `interval`
+/// included, except that one with `has_length` set is refused
+/// (`INFRASTORE_ERR_INVALID_PARAMETER`): a length is no part of a window
+/// timeline. `time_series_type` must be a forecast type; a
 /// `Deterministic` reader also includes `DeterministicSingleTimeSeries`,
 /// matching the read request rule. A filter whose own `has_time_series_type`
 /// names a different type is refused (`INFRASTORE_ERR_INVALID_PARAMETER`).
@@ -8232,6 +8242,30 @@ mod abi_tests {
     /// Both filter builders reject an invalid-UTF-8 `name_glob`, and say which
     /// argument was at fault.
     ///
+    /// `owner_type` narrows through the shared filter record, case-sensitively,
+    /// and an invalid string names the argument.
+    #[test]
+    fn owner_type_filters_through_the_record() {
+        let store = abi_create_in_memory();
+        // Files under owner type "Generator".
+        let _ = abi_add_f64(store, 1, "load", &[1.0, 2.0]);
+        let mut present = false;
+        let mut probe = |owner_type: &CStr| {
+            let filter = InfraStoreFilter {
+                owner_type: owner_type.as_ptr(),
+                ..Default::default()
+            };
+            let rc = unsafe { infrastore_store_has_any_by_filter(store, &filter, &mut present) };
+            (rc, present)
+        };
+        assert_eq!(probe(c"Generator"), (INFRASTORE_OK, true));
+        assert_eq!(probe(c"generator"), (INFRASTORE_OK, false));
+        assert_eq!(probe(c"Load"), (INFRASTORE_OK, false));
+        assert_eq!(probe(c"\xff").0, INFRASTORE_ERR_INVALID_UTF8);
+        assert!(last_error().contains("owner_type"), "{}", last_error());
+        unsafe { infrastore_store_free(store) };
+    }
+
     /// The catalog filters and the reader builders each build their own
     /// `ListFilter`, so each has its own decode of this argument. A Julia or
     /// Python caller cannot construct the input -- both hand the ABI a string

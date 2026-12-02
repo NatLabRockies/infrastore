@@ -196,8 +196,8 @@ end
 """
     build_static_reader(store; resolution=nothing, window_start=nothing,
                         window_length=nothing, time_series_type=SingleTimeSeries,
-                        owner_id=nothing, owner_category=nothing, name=nothing,
-                        name_glob=nothing, features=nothing, features_exact=false,
+                        owner_id=nothing, owner_category=nothing, owner_type=nothing,
+                        name=nothing, name_glob=nothing, features=nothing, features_exact=false,
                         component_field=nothing, zoneless=nothing,
                         initial_timestamp=nothing, length=nothing)
 
@@ -254,6 +254,7 @@ function build_static_reader(
     time_series_type::Type=SingleTimeSeries,
     owner_id::Union{Nothing, Integer}=nothing,
     owner_category::Union{Nothing, OwnerCategory}=nothing,
+    owner_type::Union{Nothing, AbstractString}=nothing,
     name::Union{Nothing, AbstractString}=nothing,
     name_glob::Union{Nothing, AbstractString}=nothing,
     features::Union{Nothing, AbstractDict}=nothing,
@@ -286,7 +287,7 @@ function build_static_reader(
     # the core refuses a cohort that spans both coherence groups either way,
     # naming the series that disagree.
     code = _with_filter(;
-        owner_id, owner_category, name, name_glob, resolution, features,
+        owner_id, owner_category, owner_type, name, name_glob, resolution, features,
         features_exact, component_field, zoneless, initial_timestamp, length,
     ) do filter
         @ccall libinfrastore.infrastore_store_build_static_reader(
@@ -478,9 +479,12 @@ so it cannot be inferred; name it with the typed form below when that matters.
 """
 function static_values(reader::StaticReader, group_index::Integer; lazy::Bool=false)
     group = reader.groups[group_index]
-    ptr, len = _static_group_values(reader, group_index)
     dims = vcat(length(group.ids), group.element_shape)
-    return _reader_values(ptr, len, group.dtype, dims; lazy=lazy)
+    # The buffer belongs to `reader`: keep it alive until the copy is done.
+    return GC.@preserve reader begin
+        ptr, len = _static_group_values(reader, group_index)
+        _reader_values(ptr, len, group.dtype, dims; lazy=lazy)
+    end
 end
 
 """
@@ -508,9 +512,11 @@ function static_values(
             "$(1 + length(shape)), but Array{$T, $N} was asked for",
         ),
     )
-    ptr, len = _static_group_values(reader, group_index)
     dims = ntuple(k -> k == 1 ? length(group.ids) : shape[k - 1], Val(N))
-    return _reader_values(ptr, len, T, dims, _lazy_val(lazy))
+    return GC.@preserve reader begin
+        ptr, len = _static_group_values(reader, group_index)
+        _reader_values(ptr, len, T, dims, _lazy_val(lazy))
+    end
 end
 
 # The reader-owned bytes of group `group_index`'s values, valid until the next read.
@@ -619,19 +625,21 @@ end
 
 """
     build_forecast_reader(store, time_series_type; resolution, owner_id=nothing,
-                          owner_category=nothing, name=nothing, name_glob=nothing,
+                          owner_category=nothing, owner_type=nothing, name=nothing, name_glob=nothing,
                           features=nothing, features_exact=false, component_field=nothing,
-                          zoneless=nothing, initial_timestamp=nothing, length=nothing)
+                          zoneless=nothing, initial_timestamp=nothing, interval=nothing)
 
 Build a [`ForecastReader`] over forecasts of `time_series_type` (a Julia type:
 `Deterministic`, `Probabilistic`, `Scenarios`, or `DeterministicSingleTimeSeries`).
 A `Deterministic` reader is abstract — it also includes
 `DeterministicSingleTimeSeries`, read into identical `[H, *E]` windows.
 `resolution` (a `Period`) is required; matched forecasts must share one window
-timeline.
+timeline, so pass `interval` (a `Period`) when the store holds forecasts at
+several intervals for that resolution.
 
 The remaining keywords are [`list_metadata`](@ref)'s filters, `name_glob` (a
-case-sensitive SQLite `GLOB` pattern over the name) included.
+case-sensitive SQLite `GLOB` pattern over the name) included. `length` is not
+among them: it is no part of a window timeline.
 """
 function build_forecast_reader(
     store::Store,
@@ -639,6 +647,7 @@ function build_forecast_reader(
     resolution::Period,
     owner_id::Union{Nothing, Integer}=nothing,
     owner_category::Union{Nothing, OwnerCategory}=nothing,
+    owner_type::Union{Nothing, AbstractString}=nothing,
     name::Union{Nothing, AbstractString}=nothing,
     name_glob::Union{Nothing, AbstractString}=nothing,
     features::Union{Nothing, AbstractDict}=nothing,
@@ -646,7 +655,7 @@ function build_forecast_reader(
     component_field::Union{Nothing, AbstractString}=nothing,
     zoneless::Union{Nothing, Bool}=nothing,
     initial_timestamp=nothing,
-    length::Union{Nothing, Integer}=nothing,
+    interval::Union{Nothing, Period}=nothing,
 )
     type_code = _int_for_type(time_series_type)
     out = Ref{Ptr{Cvoid}}(C_NULL)
@@ -655,8 +664,8 @@ function build_forecast_reader(
     # the core refuses a cohort that spans both coherence groups either way,
     # naming the series that disagree.
     code = _with_filter(;
-        owner_id, owner_category, name, name_glob, resolution, features,
-        features_exact, component_field, zoneless, initial_timestamp, length,
+        owner_id, owner_category, owner_type, name, name_glob, resolution, features,
+        features_exact, component_field, zoneless, initial_timestamp, interval,
     ) do filter
         @ccall libinfrastore.infrastore_store_build_forecast_reader(
             store::Ptr{Cvoid},
@@ -834,8 +843,11 @@ one-dimensional window is a `Vector` either way.
 """
 function forecast_values(reader::ForecastReader, entry_index::Integer; lazy::Bool=false)
     entry = reader.entries[entry_index]
-    ptr, len = _forecast_entry_values(reader, entry_index)
-    return _reader_values(ptr, len, entry.dtype, entry.window_shape; lazy=lazy)
+    # The buffer belongs to `reader`: keep it alive until the copy is done.
+    return GC.@preserve reader begin
+        ptr, len = _forecast_entry_values(reader, entry_index)
+        _reader_values(ptr, len, entry.dtype, entry.window_shape; lazy=lazy)
+    end
 end
 
 """
@@ -901,7 +913,8 @@ function _forecast_values(
     ::Val{N},
     lazy::Val,
 ) where {T, N}
-    return [
+    # Each entry's buffer belongs to `reader`: keep it alive across every copy.
+    return GC.@preserve reader [
         begin
             entry = reader.entries[i]
             (entry.dtype === T && length(entry.window_shape) == N) || throw(

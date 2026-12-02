@@ -244,7 +244,15 @@ typedef struct InfraStoreFilter {
   bool has_initial_timestamp;
   int64_t initial_timestamp_ms;
   bool has_length;
+  /**
+   * The stored array's first axis, whatever that is for the row's type: see
+   * `ListFilter::length`.
+   */
   uint64_t length;
+  /**
+   * Exact, case-sensitive match on the owner's concrete type name.
+   */
+  const char *owner_type;
 } InfraStoreFilter;
 
 /**
@@ -1567,6 +1575,8 @@ int32_t infrastore_store_list_metadata_by_ids(const struct InfraStore *handle,
  * - `component_field` (null = no filter; exact, case-sensitive match on the
  *   owning component's field. A row that declares none matches no value, so
  *   this cannot select the rows that left it unset.)
+ * - `owner_type` (null = no filter; exact, case-sensitive match on the owner's
+ *   concrete type name)
  *
  * Each row carries `id`, the association id the catalog filed it under (the
  * same id `infrastore_store_add_batch` returns) — the address every read and
@@ -2592,8 +2602,10 @@ void infrastore_static_reader_free(struct InfraStoreStaticReaderHandle *reader);
 
 /**
  * Build a [`InfraStoreForecastReaderHandle`] over the forecasts matching the filter.
- * The filter is `infrastore_store_list_metadata`'s in full, `name_glob` and
- * `interval` included. `time_series_type` must be a forecast type; a
+ * The filter is `infrastore_store_list_metadata`'s, `name_glob` and `interval`
+ * included, except that one with `has_length` set is refused
+ * (`INFRASTORE_ERR_INVALID_PARAMETER`): a length is no part of a window
+ * timeline. `time_series_type` must be a forecast type; a
  * `Deterministic` reader also includes `DeterministicSingleTimeSeries`,
  * matching the read request rule. A filter whose own `has_time_series_type`
  * names a different type is refused (`INFRASTORE_ERR_INVALID_PARAMETER`).
