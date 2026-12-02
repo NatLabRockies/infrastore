@@ -479,9 +479,12 @@ so it cannot be inferred; name it with the typed form below when that matters.
 """
 function static_values(reader::StaticReader, group_index::Integer; lazy::Bool=false)
     group = reader.groups[group_index]
-    ptr, len = _static_group_values(reader, group_index)
     dims = vcat(length(group.ids), group.element_shape)
-    return _reader_values(ptr, len, group.dtype, dims; lazy=lazy)
+    # The buffer belongs to `reader`: keep it alive until the copy is done.
+    return GC.@preserve reader begin
+        ptr, len = _static_group_values(reader, group_index)
+        _reader_values(ptr, len, group.dtype, dims; lazy=lazy)
+    end
 end
 
 """
@@ -509,9 +512,11 @@ function static_values(
             "$(1 + length(shape)), but Array{$T, $N} was asked for",
         ),
     )
-    ptr, len = _static_group_values(reader, group_index)
     dims = ntuple(k -> k == 1 ? length(group.ids) : shape[k - 1], Val(N))
-    return _reader_values(ptr, len, T, dims, _lazy_val(lazy))
+    return GC.@preserve reader begin
+        ptr, len = _static_group_values(reader, group_index)
+        _reader_values(ptr, len, T, dims, _lazy_val(lazy))
+    end
 end
 
 # The reader-owned bytes of group `group_index`'s values, valid until the next read.
@@ -838,8 +843,11 @@ one-dimensional window is a `Vector` either way.
 """
 function forecast_values(reader::ForecastReader, entry_index::Integer; lazy::Bool=false)
     entry = reader.entries[entry_index]
-    ptr, len = _forecast_entry_values(reader, entry_index)
-    return _reader_values(ptr, len, entry.dtype, entry.window_shape; lazy=lazy)
+    # The buffer belongs to `reader`: keep it alive until the copy is done.
+    return GC.@preserve reader begin
+        ptr, len = _forecast_entry_values(reader, entry_index)
+        _reader_values(ptr, len, entry.dtype, entry.window_shape; lazy=lazy)
+    end
 end
 
 """
@@ -905,7 +913,8 @@ function _forecast_values(
     ::Val{N},
     lazy::Val,
 ) where {T, N}
-    return [
+    # Each entry's buffer belongs to `reader`: keep it alive across every copy.
+    return GC.@preserve reader [
         begin
             entry = reader.entries[i]
             (entry.dtype === T && length(entry.window_shape) == N) || throw(
