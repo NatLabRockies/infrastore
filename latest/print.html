@@ -8090,8 +8090,10 @@ differing only in start or length are the same row to the catalog.</p>
 <p>Uniformity — where it is required — is validated at build, so there is no presence mask in any of
 the three cases. <code>build_forecast_reader</code> requires a forecast type and a resolution; a
 <code>Deterministic</code> reader is abstract (also matches <code>DeterministicSingleTimeSeries</code>), and all matched
-forecasts must share one window timeline (<code>initial_timestamp</code> + <code>interval</code> + <code>count</code>). <code>static_read</code>
-/ <code>forecast_read</code> error (never clamp) if <code>at</code> is off the grid/timeline.</p>
+forecasts must share one window timeline (<code>initial_timestamp</code> + <code>interval</code> + <code>count</code>). Narrow by
+<code>ListFilter::interval</code> when several intervals share the resolution; a filter setting
+<code>ListFilter::length</code> is refused, since a length is no part of a window timeline. <code>static_read</code> /
+<code>forecast_read</code> error (never clamp) if <code>at</code> is off the grid/timeline.</p>
 <p><strong>A read is all-or-nothing.</strong> It spans every group (or slot), so a failure anywhere leaves the
 reader wholly empty rather than holding the new timestamp's values in the groups it reached and the
 previous read's in the ones it did not — <code>values()</code> / <code>window()</code> go empty and stay empty until a
@@ -10298,6 +10300,9 @@ def build_forecast_reader(
     name: str | None = None,
     name_glob: str | None = None,
     component_field: str | None = None,
+    zoneless: bool | None = None,
+    initial_timestamp: datetime | None = None,
+    interval: timedelta | str | None = None,  # pick one timeline when several share the resolution
     features: dict[str, int | float | bool | str] | None = None,
     features_exact: bool = False,          # `features` as the whole set, not a subset
 ) -&gt; ForecastReader: ...
@@ -10308,8 +10313,10 @@ def forecast_read(self, reader: ForecastReader, when: datetime) -&gt; None: ...
 <code>time_series_type=TimeSeriesType.NonSequentialTimeSeries</code>: an irregular series has no resolution, so
 its timeline is the timestamp vector its cohort shares instead. Likewise for
 <code>TimeSeriesType.PersistentTimeSeries</code>, whose timeline is the union of its columns' breakpoints.
-<code>static_read</code> / <code>forecast_read</code> fill the reader's buffers in place and return <code>None</code>; passing a
-<code>when</code> that is off the reader's timeline raises <code>InvalidParameterError</code>.</p>
+Forecasts matched by <code>build_forecast_reader</code> must share one window timeline; pass <code>interval</code> to pick
+one when the store holds several at the same resolution. It takes no <code>length</code>, which is no part of a
+window timeline. <code>static_read</code> / <code>forecast_read</code> fill the reader's buffers in place and return
+<code>None</code>; passing a <code>when</code> that is off the reader's timeline raises <code>InvalidParameterError</code>.</p>
 <h3 id="staticreader"><a class="header" href="#staticreader"><code>StaticReader</code></a></h3>
 <p>Reads the value of every matching static series at one timestamp. Results are <strong>columnar</strong>: series
 are partitioned into <code>(dtype, element_shape)</code> groups, and each group's values come back as one dense
@@ -11498,9 +11505,9 @@ are partitioned into <code>(dtype, element_shape)</code> groups, and each group'
 <pre><code class="language-julia">build_static_reader(store; resolution::Union{Nothing,Period}=nothing,
                     window_start=nothing, window_length=nothing,
                     time_series_type::Type=SingleTimeSeries, owner_id=nothing,
-                    owner_category=nothing, name=nothing, name_glob=nothing,
+                    owner_category=nothing, owner_type=nothing, name=nothing, name_glob=nothing,
                     features=Dict(), features_exact=false, component_field=nothing,
-                    initial_timestamp=nothing, length=nothing) -&gt; StaticReader
+                    zoneless=nothing, initial_timestamp=nothing, length=nothing) -&gt; StaticReader
 
 static_grid(reader)       -&gt; StaticGrid  # .initial_timestamp, .resolution (or nothing), .length
 static_timestamps(reader) -&gt; Vector{DateTime}  # every instant on the timeline, in order
@@ -11579,9 +11586,10 @@ forecasts must share one window timeline (<code>initial_timestamp</code> + <code
 <code>DeterministicSingleTimeSeries</code>, <code>Probabilistic</code>, or <code>Scenarios</code>. Any other type raises
 <code>InvalidParameterError</code>.</p>
 <pre><code class="language-julia">build_forecast_reader(store, time_series_type::Type; resolution::Period,
-                      owner_id=nothing, owner_category=nothing, name=nothing,
+                      owner_id=nothing, owner_category=nothing, owner_type=nothing, name=nothing,
                       name_glob=nothing, features=Dict(), features_exact=false,
-                      component_field=nothing) -&gt; ForecastReader
+                      component_field=nothing, zoneless=nothing,
+                      initial_timestamp=nothing, interval=nothing) -&gt; ForecastReader
 
 forecast_timeline(reader)  -&gt; ForecastTimeline
        # (initial_timestamp::DateTime, resolution::Period, interval::Period, count::Int)
@@ -11606,6 +11614,8 @@ slice along that axis, such as one time step's values, is contiguous in memory. 
 when you will decode or reorder the values anyway, or when you need a plain <code>Array</code>. A
 one-dimensional result is a <code>Vector</code> either way. The typed forms take <code>lazy</code> as <code>Val(true)</code> /
 <code>Val(false)</code>, so that the choice is part of the type and the result still infers.</p>
+<p>Matched forecasts must share one window timeline. Pass <code>interval</code> (a <code>Period</code>) to pick one when the
+store holds forecasts at several intervals for the same resolution.</p>
 <p>Valid read timestamps are <code>initial_timestamp + k·interval</code> for <code>k in 0:count-1</code> (each names the
 window forecast <em>from</em> that instant). A window's shape is <code>[H, *E]</code> for <code>Deterministic</code> /
 <code>DeterministicSingleTimeSeries</code>, <code>[num_percentiles, H, *E]</code> for <code>Probabilistic</code>, and
@@ -11694,10 +11704,10 @@ replace_owner!(store, old_owner_id, new_owner_id, owner_category::OwnerCategory)
                                   # reassign one owner's series to a new id (same category); count moved
 close!(store) -&gt; Nothing
 </code></pre>
-<pre><code class="language-julia">list_metadata(store; owner_id=nothing, owner_category=nothing, time_series_type=nothing,
-              name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
-              features=nothing, features_exact=false, component_field=nothing,
-              zoneless=nothing) -&gt; Vector{TimeSeriesMetadata}
+<pre><code class="language-julia">list_metadata(store; owner_id=nothing, owner_category=nothing, owner_type=nothing,
+              time_series_type=nothing, name=nothing, name_glob=nothing, resolution=nothing,
+              interval=nothing, features=nothing, features_exact=false, component_field=nothing,
+              zoneless=nothing, initial_timestamp=nothing, length=nothing) -&gt; Vector{TimeSeriesMetadata}
 </code></pre>
 <p><code>list_metadata</code> is the package's one <strong>identify</strong> entry point: it returns a full
 <a href="reference/julia-api.html#result-types"><code>TimeSeriesMetadata</code></a> per matching row — identity, the per-type descriptive
@@ -11707,6 +11717,7 @@ a row's type are <code>nothing</code>. All the filters are optional and independ
 conjunction; with none set the whole store is listed:</p>
 <ul>
 <li><code>owner_id</code>, <code>owner_category</code> — scope to one owner.</li>
+<li><code>owner_type</code> — exact, case-sensitive match on the owner's concrete type name (e.g. <code>"Generator"</code>).</li>
 <li><code>time_series_type</code> — the Julia type (<code>SingleTimeSeries</code>, <code>Deterministic</code>, …), the same value the
 <code>time_series_type</code> field of a returned row carries. <code>Deterministic</code> additionally matches
 <code>DeterministicSingleTimeSeries</code> rows; each row still reports its own stored type, and passing
@@ -11724,9 +11735,13 @@ that declares no <code>component_field</code> matches no value, so this cannot s
 unset.</li>
 <li><code>zoneless</code> — the coherence group: <code>true</code> selects the wall-clock series, <code>false</code> the ones that name
 instants. The constructive remedy when a bulk read or a reader refuses a selection spanning both.</li>
+<li><code>initial_timestamp</code>, <code>length</code> — see <a href="reference/julia-api.html#selecting-one-grid">Selecting one grid</a>. <code>length</code> matches
+the stored array's first axis: steps for a static series, horizon steps for <code>Deterministic</code>,
+percentiles for <code>Probabilistic</code>, scenarios for <code>Scenarios</code>, and the <em>source</em> series' step count
+for <code>DeterministicSingleTimeSeries</code>. <code>build_forecast_reader</code> does not take it.</li>
 </ul>
-<pre><code class="language-julia">has_any_time_series(store; owner_id=nothing, owner_category=nothing, time_series_type=nothing,
-                    name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
+<pre><code class="language-julia">has_any_time_series(store; owner_id=nothing, owner_category=nothing, owner_type=nothing,
+                    time_series_type=nothing, name=nothing, name_glob=nothing, resolution=nothing, interval=nothing,
                     features=Dict(), features_exact=false, component_field=nothing) -&gt; Bool
 </code></pre>
 <p><code>has_any_time_series</code> is the existence probe over the same filters: true iff <code>list_metadata</code> with
@@ -12973,9 +12988,15 @@ breaking change like any other — rebuild against the regenerated header.</p>
   const char *component_field;  /* exact, case-sensitive; a row declaring none matches no value */
   bool has_zoneless;         bool zoneless;            /* which timestamp-spelling group */
   bool has_initial_timestamp; int64_t initial_timestamp_ms;
-  bool has_length;           uint64_t length;
+  bool has_length;           uint64_t length;          /* stored array's first axis; not a window
+                                                          count -- see below */
+  const char *owner_type;       /* exact, case-sensitive; the owner's concrete type name */
 } InfraStoreFilter;
 </code></pre>
+<p><code>length</code> matches the stored array's first axis: steps for a static series, horizon steps for a
+<code>Deterministic</code>, percentiles for a <code>Probabilistic</code>, scenarios for a <code>Scenarios</code>, and the source
+series' step count for a <code>DeterministicSingleTimeSeries</code>. <code>infrastore_store_build_forecast_reader</code>
+refuses a filter that sets it.</p>
 <p>Every row carries the hex <code>data_hash</code> of the array it resolves to, and rows that share a stored
 array share it — so grouping a listing by <code>data_hash</code> discovers which time series share their
 underlying data, in one query.</p>

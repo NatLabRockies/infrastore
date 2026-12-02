@@ -1201,6 +1201,9 @@ def build_forecast_reader(
     name: str | None = None,
     name_glob: str | None = None,
     component_field: str | None = None,
+    zoneless: bool | None = None,
+    initial_timestamp: datetime | None = None,
+    interval: timedelta | str | None = None,  # pick one timeline when several share the resolution
     features: dict[str, int | float | bool | str] | None = None,
     features_exact: bool = False,          # `features` as the whole set, not a subset
 ) -&gt; ForecastReader: ...
@@ -1211,8 +1214,10 @@ def forecast_read(self, reader: ForecastReader, when: datetime) -&gt; None: ...
 <code>time_series_type=TimeSeriesType.NonSequentialTimeSeries</code>: an irregular series has no resolution, so
 its timeline is the timestamp vector its cohort shares instead. Likewise for
 <code>TimeSeriesType.PersistentTimeSeries</code>, whose timeline is the union of its columns' breakpoints.
-<code>static_read</code> / <code>forecast_read</code> fill the reader's buffers in place and return <code>None</code>; passing a
-<code>when</code> that is off the reader's timeline raises <code>InvalidParameterError</code>.</p>
+Forecasts matched by <code>build_forecast_reader</code> must share one window timeline; pass <code>interval</code> to pick
+one when the store holds several at the same resolution. It takes no <code>length</code>, which is no part of a
+window timeline. <code>static_read</code> / <code>forecast_read</code> fill the reader's buffers in place and return
+<code>None</code>; passing a <code>when</code> that is off the reader's timeline raises <code>InvalidParameterError</code>.</p>
 <h3 id="staticreader"><a class="header" href="#staticreader"><code>StaticReader</code></a></h3>
 <p>Reads the value of every matching static series at one timestamp. Results are <strong>columnar</strong>: series
 are partitioned into <code>(dtype, element_shape)</code> groups, and each group's values come back as one dense

@@ -972,9 +972,15 @@ breaking change like any other — rebuild against the regenerated header.</p>
   const char *component_field;  /* exact, case-sensitive; a row declaring none matches no value */
   bool has_zoneless;         bool zoneless;            /* which timestamp-spelling group */
   bool has_initial_timestamp; int64_t initial_timestamp_ms;
-  bool has_length;           uint64_t length;
+  bool has_length;           uint64_t length;          /* stored array's first axis; not a window
+                                                          count -- see below */
+  const char *owner_type;       /* exact, case-sensitive; the owner's concrete type name */
 } InfraStoreFilter;
 </code></pre>
+<p><code>length</code> matches the stored array's first axis: steps for a static series, horizon steps for a
+<code>Deterministic</code>, percentiles for a <code>Probabilistic</code>, scenarios for a <code>Scenarios</code>, and the source
+series' step count for a <code>DeterministicSingleTimeSeries</code>. <code>infrastore_store_build_forecast_reader</code>
+refuses a filter that sets it.</p>
 <p>Every row carries the hex <code>data_hash</code> of the array it resolves to, and rows that share a stored
 array share it — so grouping a listing by <code>data_hash</code> discovers which time series share their
 underlying data, in one query.</p>

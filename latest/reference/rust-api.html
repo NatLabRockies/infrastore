@@ -860,8 +860,10 @@ differing only in start or length are the same row to the catalog.</p>
 <p>Uniformity — where it is required — is validated at build, so there is no presence mask in any of
 the three cases. <code>build_forecast_reader</code> requires a forecast type and a resolution; a
 <code>Deterministic</code> reader is abstract (also matches <code>DeterministicSingleTimeSeries</code>), and all matched
-forecasts must share one window timeline (<code>initial_timestamp</code> + <code>interval</code> + <code>count</code>). <code>static_read</code>
-/ <code>forecast_read</code> error (never clamp) if <code>at</code> is off the grid/timeline.</p>
+forecasts must share one window timeline (<code>initial_timestamp</code> + <code>interval</code> + <code>count</code>). Narrow by
+<code>ListFilter::interval</code> when several intervals share the resolution; a filter setting
+<code>ListFilter::length</code> is refused, since a length is no part of a window timeline. <code>static_read</code> /
+<code>forecast_read</code> error (never clamp) if <code>at</code> is off the grid/timeline.</p>
 <p><strong>A read is all-or-nothing.</strong> It spans every group (or slot), so a failure anywhere leaves the
 reader wholly empty rather than holding the new timestamp's values in the groups it reached and the
 previous read's in the ones it did not — <code>values()</code> / <code>window()</code> go empty and stay empty until a
