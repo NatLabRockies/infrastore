@@ -1,47 +1,47 @@
 [[libinfrastore_ffi]]
 arch = "x86_64"
-git-tree-sha1 = "fef5364f8b9585e659bdccd55c8dbdda756d3f5c"
+git-tree-sha1 = "d556a4942f325e5dd6e451960402b83ff7402157"
 libc = "glibc"
 os = "linux"
 
     [[libinfrastore_ffi.download]]
-    sha256 = "8fecbfa5a6f751b442fc7548f9880373c8477e7e2ac85256aace7378d978b256"
-    size = 6414720
-    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.17.0/libinfrastore_ffi.x86_64-linux-gnu.tar.gz"
+    sha256 = "0e967a54312271690476fb4ba3d05a3a9386162bf72d6f3e153379c4916c2c62"
+    size = 6416708
+    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.18.0/libinfrastore_ffi.x86_64-linux-gnu.tar.gz"
 [[libinfrastore_ffi]]
 arch = "aarch64"
-git-tree-sha1 = "2b87395d4268decdde753050e69e4f23bae1b8e5"
+git-tree-sha1 = "3d7636d24e2ee95504b939691ef97c5f8d41a7b8"
 libc = "glibc"
 os = "linux"
 
     [[libinfrastore_ffi.download]]
-    sha256 = "6151a065b82b164482ba75e163b70416e222be4391f2978d1286817f155355ad"
-    size = 6100353
-    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.17.0/libinfrastore_ffi.aarch64-linux-gnu.tar.gz"
+    sha256 = "0df153d5aad338a61f8f0363a6037e08a7bdb97cc0410c18ad20b4ee3f44f9c2"
+    size = 6102766
+    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.18.0/libinfrastore_ffi.aarch64-linux-gnu.tar.gz"
 [[libinfrastore_ffi]]
 arch = "x86_64"
-git-tree-sha1 = "b0dafe34930eb5bbeee76968aee53a3db607b718"
+git-tree-sha1 = "56517f3e8c100b46df1dc8094b2480d740f4700d"
 os = "macos"
 
     [[libinfrastore_ffi.download]]
-    sha256 = "08a0ec762147acb1abd8291594ffc682436c036e90c4e9a9cb3e95c1f266f59b"
-    size = 6000909
-    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.17.0/libinfrastore_ffi.x86_64-apple-darwin.tar.gz"
+    sha256 = "28e8543d67d4a12b9116f68675e95d8d00027268cfbe2f4cc453a75bfef7a967"
+    size = 6000992
+    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.18.0/libinfrastore_ffi.x86_64-apple-darwin.tar.gz"
 [[libinfrastore_ffi]]
 arch = "aarch64"
-git-tree-sha1 = "81cf75f5ba2ecfac6970de6df6546ecaebee6ca1"
+git-tree-sha1 = "c45c277f045d93077fd5f994b889c5a3b576cf57"
 os = "macos"
 
     [[libinfrastore_ffi.download]]
-    sha256 = "9a5028936390a1c08fa265b4cdc61687af619a3274a0af4a5256f3ac6036f698"
+    sha256 = "c65bf7e5b72dff6b6f4296cc596d7a7cfec2a1092df2f863ce0c6a1fcbfd76aa"
     size = 5444758
-    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.17.0/libinfrastore_ffi.aarch64-apple-darwin.tar.gz"
+    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.18.0/libinfrastore_ffi.aarch64-apple-darwin.tar.gz"
 [[libinfrastore_ffi]]
 arch = "x86_64"
-git-tree-sha1 = "f3bbb0f3d9b01a5ae7964e8b2788ddbaa81e1542"
+git-tree-sha1 = "dde8d1078374b6c68ef45f125034c493782485e0"
 os = "windows"
 
     [[libinfrastore_ffi.download]]
-    sha256 = "0019d219e75b3764c09c19325995d9d3bc920c19c05946966a247705eb9949f4"
-    size = 7611880
-    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.17.0/libinfrastore_ffi.x86_64-w64-mingw32.tar.gz"
+    sha256 = "7f609a01a7ade4da968d68bdaf8dda2653ea02f0f428ba99d134457ddb8ad00b"
+    size = 7605142
+    url = "https://github.com/NatLabRockies/infrastore/releases/download/v0.18.0/libinfrastore_ffi.x86_64-w64-mingw32.tar.gz"
