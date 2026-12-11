@@ -33,7 +33,7 @@ infrastore-core = { workspace = true }
 # The container-independent half of the layout: partitioning, the array key,
 # row walking, and series assembly on import.
 infrastore-tabular = { workspace = true }
-parquet = { version = "59", default-features = false, features = ["arrow", "snap", "zstd"] }
+parquet = { version = "60", default-features = false, features = ["arrow", "snap", "zstd"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
