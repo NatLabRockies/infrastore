@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One group for patch + minor so only one PR regenerates Cargo.lock;
+      # separate groups produce competing PRs that flip-flop transitive versions.
+      rust-dependencies:
+        update-types:
+          - patch
+          - minor
+    # Major bumps get individual PRs (they often have breaking changes).
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: julia
+    directory: /julia/InfraStore.jl
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
