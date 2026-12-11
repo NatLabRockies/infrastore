@@ -25,7 +25,7 @@ bytemuck = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 csv = "1"
-ndarray = "0.16"
+ndarray = "0.17"
 prost = "0.14"
 sha2 = "0.10"
 thiserror = "1"
