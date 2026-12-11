@@ -147,12 +147,12 @@ jobs:
       # through its setup's `julia-bindir` output.
       - name: Setup Julia 1.11
         id: julia-oldest
-        uses: julia-actions/setup-julia@v2
+        uses: julia-actions/setup-julia@v3
         with:
           version: "1.11"
 
       - name: Setup Julia 1.13
-        uses: julia-actions/setup-julia@v2
+        uses: julia-actions/setup-julia@v3
         with:
           version: "1.13"
 
@@ -381,7 +381,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Julia
-        uses: julia-actions/setup-julia@v2
+        uses: julia-actions/setup-julia@v3
         with:
           version: ${{ matrix.julia }}
 
