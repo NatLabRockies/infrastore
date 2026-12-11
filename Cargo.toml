@@ -28,7 +28,7 @@ csv = "1"
 ndarray = "0.16"
 prost = "0.14"
 sha2 = "0.10"
-thiserror = "1"
+thiserror = "2"
 # `default-features = false` here so each member crate re-enables vendoring
 # through its own `vendored` feature (see `infrastore-core`'s manifest). A workspace
 # member cannot override an inherited dependency's `default-features`, so the
