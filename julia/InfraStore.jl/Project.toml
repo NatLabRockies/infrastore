@@ -22,6 +22,7 @@ InfraStoreTimeZonesExt = "TimeZones"
 InfrastructureCoreOpenAPIModels = "0.5"
 InfrastructureTimeSeriesOpenAPIModels = "0.5"
 JSON = "0.21, 1"
+Libdl = "1.11"
 TimeZones = "1"
 julia = "1.11"
 
