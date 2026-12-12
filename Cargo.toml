@@ -25,10 +25,10 @@ bytemuck = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 csv = "1"
-ndarray = "0.16"
+ndarray = "0.17"
 prost = "0.14"
 sha2 = "0.10"
-thiserror = "1"
+thiserror = "2"
 # `default-features = false` here so each member crate re-enables vendoring
 # through its own `vendored` feature (see `infrastore-core`'s manifest). A workspace
 # member cannot override an inherited dependency's `default-features`, so the
@@ -41,7 +41,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 # `default-features = false` drops the `derive` feature (and its unmaintained
 # `proc-macro-error2` transitive dep); the CLI builds tables via the Builder API.
 # `ansi` keeps column widths correct when header cells carry ANSI color codes.
-tabled = { version = "0.20", default-features = false, features = ["std", "ansi"] }
+tabled = { version = "0.22", default-features = false, features = ["std", "ansi"] }
 tonic = "0.14"
 tonic-prost = "0.14"
 tonic-prost-build = "0.14"
@@ -49,12 +49,12 @@ toml = "0.9"
 # `backup` drives `MetadataStore::open_path_into_memory`. `VACUUM INTO` (which
 # `backup_to` uses in the other direction) cannot target `:memory:`, so loading a
 # catalog file into RAM has to go through SQLite's online-backup API.
-rusqlite = { version = "0.41", features = ["backup", "blob", "bundled", "chrono"] }
+rusqlite = { version = "0.43", features = ["backup", "blob", "bundled", "chrono"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-pyo3 = "0.29"
+pyo3 = "0.30"
 cbindgen = "0.29"
 
 [profile.release]
