@@ -25,7 +25,7 @@ jobs:
     name: versions agree
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Pinned rather than relying on the image's python3: the script needs
       # tomllib (3.11+), and a release gate must not break on an image bump.
       - uses: actions/setup-python@v5
@@ -78,7 +78,7 @@ jobs:
             macosx_deployment_target: "14.0"
           - os: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
