@@ -25,10 +25,10 @@ jobs:
     name: versions agree
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Pinned rather than relying on the image's python3: the script needs
       # tomllib (3.11+), and a release gate must not break on an image bump.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       # Every file checked here is TOML, so parse them rather than grepping.
@@ -78,8 +78,8 @@ jobs:
             macosx_deployment_target: "14.0"
           - os: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       # No HDF5 provisioning on any platform: the default `vendored`
@@ -87,7 +87,7 @@ jobs:
       # reintroduce a step exporting HDF5_DIR -- it redirects the
       # vendored HDF5 build at an external HDF5 and breaks it. See test.yml.
       - name: Build wheels
-        uses: pypa/cibuildwheel@v4.3.5
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macosx_deployment_target }}
         with:
