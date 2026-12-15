@@ -1323,7 +1323,7 @@ impl MetadataStore {
                 // Anything else constraint-shaped is left as the raw error
                 // rather than guessed at: reporting a wrong one of these two
                 // sends a caller looking in the wrong place entirely.
-                return Err(match (err.extended_code, meta.id) {
+                return Err(match (err.extended_code.get(), meta.id) {
                     (rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY, Some(id)) => {
                         TimeSeriesError::DuplicateAssociationId(id.get())
                     }
