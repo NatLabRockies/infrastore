@@ -1912,9 +1912,9 @@ dependencies = [
 
 [[package]]
 name = "power-openapi-models"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cf3e289b3fa6f578116ea8a4cde324ebcf02eca5774ab36dea69a1703c3c87a"
+checksum = "91f3f74f55a990938ac266bceb0efea919cf08c8f21f9c14680da108c102b505"
 dependencies = [
  "chrono",
  "jsonschema",
