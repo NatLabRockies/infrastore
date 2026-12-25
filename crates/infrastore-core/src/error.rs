@@ -67,6 +67,17 @@ pub enum TimeSeriesError {
     )]
     DuplicateAssociationId(i64),
 
+    /// A row names a component or supplemental attribute that is not in the
+    /// store's registry of owners. Only a store that has registered owners
+    /// (see [`crate::Store::register_owners`]) can raise it.
+    #[error("unregistered owner: {0}")]
+    UnregisteredOwner(String),
+
+    /// The registry of owners cannot make a change: an id or a name is taken, or
+    /// the owner to remove is one that another owner refers to.
+    #[error("owner conflict: {0}")]
+    OwnerConflict(String),
+
     #[error("invalid parameter: {0}")]
     InvalidParameter(String),
 
@@ -155,8 +166,23 @@ pub enum TimeSeriesError {
     Io(#[from] std::io::Error),
 
     #[error("sqlite error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
+    Sqlite(#[source] rusqlite::Error),
 
     #[error("serialization error: {0}")]
     Serde(#[from] serde_json::Error),
+}
+
+/// The catalog's triggers do one thing: refuse a row whose owner is not
+/// registered. Every other SQLite error passes through.
+impl From<rusqlite::Error> for TimeSeriesError {
+    fn from(e: rusqlite::Error) -> Self {
+        match e {
+            rusqlite::Error::SqliteFailure(err, Some(message))
+                if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
+            {
+                Self::UnregisteredOwner(message)
+            }
+            other => Self::Sqlite(other),
+        }
+    }
 }

@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{Result, TimeSeriesError};
 use crate::hash::array_hash;
 use crate::metadata::{
-    AssociationIdentity, Endpoint, MetadataFilter, MetadataStore, NullablePeriodIdentity,
+    AssociationIdentity, Endpoint, MetadataFilter, MetadataStore, NullablePeriodIdentity, Owner,
     PARENT_CHILD_TABLE, ParentChildAssociation, ParentChildFilter, SUPPLEMENTAL_ATTRIBUTE_TABLE,
     SeriesFamily, SharedSetCache, SupplementalAttributeAssociation, SupplementalAttributeFilter,
     SupplementalAttributeSummaryRow, TypeMatch, hash_is_referenced_in_tx,
@@ -5216,6 +5216,54 @@ impl Store {
     pub fn count_parent_child_associations(&self, filter: &ParentChildFilter) -> Result<i64> {
         self.metadata
             .assoc_count(PARENT_CHILD_TABLE, &filter.endpoints(), "COUNT(*)")
+    }
+
+    // ---- Owners -----------------------------------------------------------
+    //
+    // An optional registry of the components and supplemental attributes that
+    // time series and associations name. See `crate::metadata::owners`.
+
+    /// Register owners, all or none. They can refer to each other in any order.
+    ///
+    /// From the first registered owner on, the store refuses new time series and
+    /// associations that name an owner it does not have, with
+    /// [`TimeSeriesError::UnregisteredOwner`]. Rows it already had are not checked.
+    ///
+    /// Fails with [`TimeSeriesError::OwnerConflict`] if an id is in use, or a name
+    /// is in use within a type, and with [`TimeSeriesError::UnregisteredOwner`] if
+    /// a reference is to nothing.
+    pub fn register_owners(&mut self, owners: &[Owner]) -> Result<()> {
+        self.write_catalog(|tx| MetadataStore::insert_owners(tx, owners))
+    }
+
+    /// Replace the name and references of a registered owner. Its id, category and
+    /// type say which one, and cannot change.
+    pub fn update_owner(&mut self, owner: &Owner) -> Result<()> {
+        self.write_catalog(|tx| MetadataStore::update_owner(tx, owner))
+    }
+
+    /// Remove an owner with its time series and associations, all or none. Fails
+    /// with [`TimeSeriesError::OwnerConflict`] if another owner refers to it.
+    pub fn remove_owner(&mut self, id: i64) -> Result<()> {
+        let arrays = self.write_catalog(|tx| {
+            let removed = MetadataStore::delete_owner(tx, id)?;
+            unreferenced_in(tx, &removed, "data_hash")
+        })?;
+        self.free_or_defer(FileObjects {
+            arrays,
+            timestamps: Vec::new(),
+        });
+        Ok(())
+    }
+
+    /// The registered owner with this id.
+    pub fn get_owner(&self, id: i64) -> Result<Option<Owner>> {
+        self.metadata.get_owner(id)
+    }
+
+    /// The highest registered id, for a consumer that assigns the next one.
+    pub fn max_owner_id(&self) -> Result<Option<i64>> {
+        self.metadata.max_owner_id()
     }
 
     // ---- Store attributes -------------------------------------------------

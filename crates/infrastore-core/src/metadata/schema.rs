@@ -337,6 +337,47 @@ CREATE TABLE IF NOT EXISTS store_attributes (
     value TEXT NOT NULL
 );
 
+-- The optional registry of owners: the components and supplemental attributes
+-- whose ids the other tables use. The consumer still holds them; this is the
+-- part of each that lets SQLite check what refers to it. `id` is the consumer's
+-- own, so it has no AUTOINCREMENT, and it is unique across both categories.
+--
+-- Opt-in: while `owners` is empty the triggers below do nothing, and owner ids
+-- are bare integers as they were before this table existed. Additive, like
+-- `store_attributes`, so no `CATALOG_SCHEMA_REVISION` bump is needed.
+CREATE TABLE IF NOT EXISTS owners (
+    id       INTEGER PRIMARY KEY NOT NULL,
+    category INTEGER NOT NULL CHECK(category IN (0,1)),
+    type     TEXT    NOT NULL,
+    name     TEXT
+);
+-- NULLs are distinct to a UNIQUE index: types without names are not limited.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_name ON owners(type, name);
+
+-- Which owner names which other owner, and in what field.
+CREATE TABLE IF NOT EXISTS owner_references (
+    owner_id  INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    field     TEXT    NOT NULL,
+    target_id INTEGER NOT NULL REFERENCES owners(id),
+    PRIMARY KEY (owner_id, field, target_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_owner_reference_target ON owner_references(target_id);
+
+-- Triggers rather than foreign keys, for two reasons: they can be off for a
+-- store with no owners, and they reach the tables of existing stores without a
+-- rebuild. The messages are literals because a computed RAISE message needs
+-- SQLite 3.47, and an older SQLite could then not open the catalog at all.
+CREATE TRIGGER IF NOT EXISTS ts_insert_needs_owner
+BEFORE INSERT ON time_series_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT EXISTS (SELECT 1 FROM owners WHERE id = NEW.owner_id AND category = NEW.owner_category)
+BEGIN SELECT RAISE(ABORT, 'the owner of a time series is not registered'); END;
+CREATE TRIGGER IF NOT EXISTS ts_update_needs_owner
+BEFORE UPDATE OF owner_id, owner_category ON time_series_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT EXISTS (SELECT 1 FROM owners WHERE id = NEW.owner_id AND category = NEW.owner_category)
+BEGIN SELECT RAISE(ABORT, 'the owner of a time series is not registered'); END;
+
 -- The two association tables below record relationships between catalog
 -- entities, independent of time series. They are deliberately separate rather
 -- than one generic endpoint table: attaching an attribute to a component and
@@ -348,9 +389,9 @@ CREATE TABLE IF NOT EXISTS store_attributes (
 -- Properties shared by both, and by neither the caller's nor SQLite's default:
 --
 --   * NO foreign keys and NO cascade. The endpoints live in the consumer's own
---     object graph, so this store never observes a component or an attribute
---     being deleted and a cascade could never fire. Consumers call the matching
---     `remove_*` explicitly instead.
+--     object graph, so unless the consumer registers them in `owners`, this store
+--     never observes a component or an attribute being deleted. Consumers that do
+--     not register owners call the matching `remove_*` explicitly instead.
 --   * Independent of `time_series_associations`. Removing a time series never
 --     touches these rows and vice versa; a consumer wanting both effects makes
 --     both calls.
@@ -404,6 +445,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_parent_child
     ON parent_child_associations(parent_id, child_id);
 CREATE INDEX IF NOT EXISTS idx_parent_child_child
     ON parent_child_associations(child_id, parent_id, parent_type);
+
+-- As for time series above: checked only in a store that has registered owners.
+CREATE TRIGGER IF NOT EXISTS sa_insert_needs_owners
+BEFORE INSERT ON supplemental_attribute_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT (EXISTS (SELECT 1 FROM owners WHERE id = NEW.component_id AND category = 0)
+          AND EXISTS (SELECT 1 FROM owners WHERE id = NEW.attribute_id AND category = 1))
+BEGIN SELECT RAISE(ABORT, 'the component or attribute of an association is not registered'); END;
+CREATE TRIGGER IF NOT EXISTS sa_update_needs_owners
+BEFORE UPDATE OF component_id, attribute_id ON supplemental_attribute_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT (EXISTS (SELECT 1 FROM owners WHERE id = NEW.component_id AND category = 0)
+          AND EXISTS (SELECT 1 FROM owners WHERE id = NEW.attribute_id AND category = 1))
+BEGIN SELECT RAISE(ABORT, 'the component or attribute of an association is not registered'); END;
+CREATE TRIGGER IF NOT EXISTS pc_insert_needs_owners
+BEFORE INSERT ON parent_child_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT (EXISTS (SELECT 1 FROM owners WHERE id = NEW.parent_id AND category = 0)
+          AND EXISTS (SELECT 1 FROM owners WHERE id = NEW.child_id AND category = 0))
+BEGIN SELECT RAISE(ABORT, 'the parent or child of an association is not registered'); END;
+CREATE TRIGGER IF NOT EXISTS pc_update_needs_owners
+BEFORE UPDATE OF parent_id, child_id ON parent_child_associations
+WHEN EXISTS (SELECT 1 FROM owners)
+ AND NOT (EXISTS (SELECT 1 FROM owners WHERE id = NEW.parent_id AND category = 0)
+          AND EXISTS (SELECT 1 FROM owners WHERE id = NEW.child_id AND category = 0))
+BEGIN SELECT RAISE(ABORT, 'the parent or child of an association is not registered'); END;
 
 -- A readable projection of the association table, for humans opening the
 -- catalog in `sqlite3` directly. The two content-address hashes are BLOBs, and

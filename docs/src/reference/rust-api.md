@@ -852,6 +852,35 @@ target.add_parent_child_associations(exported)?;
 Neither association catalog is exposed over the [gRPC server](./grpc-api.md) or the
 [`infrastore` CLI](./cli.md).
 
+### Owners
+
+An optional registry of the components and supplemental attributes that time series and associations
+name. See [Registering owners](../explanation/data-model.md#registering-owners) for the model.
+
+```rust
+pub struct Owner {
+    pub id: i64,                          // the consumer's, unique across both categories
+    pub category: OwnerCategory,
+    pub owner_type: String,
+    pub name: Option<String>,             // unique within a type
+    pub references: Vec<(String, i64)>,   // (field, id of another owner)
+}
+
+fn register_owners(&mut self, owners: &[Owner]) -> Result<()>;
+fn update_owner(&mut self, owner: &Owner) -> Result<()>;
+fn remove_owner(&mut self, id: i64) -> Result<()>;
+fn get_owner(&self, id: i64) -> Result<Option<Owner>>;
+fn max_owner_id(&self) -> Result<Option<i64>>;
+```
+
+- **`register_owners`** — All-or-nothing. Owners of one call can refer to each other in any order.
+- **`update_owner`** — Replaces the name and references. The id, category and type cannot change.
+- **`remove_owner`** — Also removes the owner's time series and associations, all-or-nothing.
+
+Errors are `OwnerConflict` (an id or name is taken, or another owner refers to the one to remove)
+and `UnregisteredOwner` (something names an owner that is not there). The registry is available only
+in the Rust core.
+
 ### Store attributes
 
 Key/value provenance about the **artifact as a whole**, as opposed to a row. See

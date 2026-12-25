@@ -410,6 +410,21 @@ supplemental-attribute surface is the wider of the two (it carries counts and a 
 because each of its operations is driven by an existing consumer; the parent/child surface is
 deliberately narrower for now.
 
+### Registering owners
+
+By default the store takes an owner id on trust: it accepts a time series for a component that does
+not exist, and never learns that one was deleted. A consumer that wants the store to check can
+register its components and supplemental attributes, each with its type, its name, and the ids it
+refers to. From then on:
+
+- a time series or association must name a registered owner of the right category;
+- names are unique within a type, and a reference must be to a registered owner;
+- an owner that another refers to cannot be removed, and removing one takes its time series and
+  associations with it, in one transaction.
+
+The store records no more of a component than that, and a store with no registered owners behaves as
+it always has. The registry is available only in the Rust core.
+
 ## Store attributes
 
 Everything above describes a _row_: a series' `application_data`, a component's supplemental

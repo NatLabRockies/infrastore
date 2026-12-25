@@ -4,7 +4,10 @@
 //! resolution, features) uniqueness invariant.
 
 pub mod migrate;
+pub mod owners;
 pub mod schema;
+
+pub use owners::Owner;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -82,6 +85,8 @@ pub struct MetadataStore {
     /// Whether `store_attributes` exists on this connection, resolved once at
     /// open for the same reason as the two flags above.
     has_store_attributes_table: bool,
+    /// Whether `owners` exists on this connection, for the same reason.
+    has_owners_table: bool,
     /// Recently decoded timestamp vectors — see [`TimestampCache`].
     ///
     /// `RefCell` rather than a lock because this type is already `!Sync` (it
@@ -919,12 +924,14 @@ impl MetadataStore {
             table_exists(&conn, "supplemental_attribute_associations")?;
         let has_parent_child_table = table_exists(&conn, "parent_child_associations")?;
         let has_store_attributes_table = table_exists(&conn, "store_attributes")?;
+        let has_owners_table = table_exists(&conn, "owners")?;
         Ok(Self {
             conn,
             read_only,
             has_supplemental_attribute_table,
             has_parent_child_table,
             has_store_attributes_table,
+            has_owners_table,
             timestamps_cache: RefCell::default(),
         })
     }
@@ -1307,7 +1314,8 @@ impl MetadataStore {
         let id = match result {
             Ok(id) => id,
             Err(rusqlite::Error::SqliteFailure(err, _))
-                if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+                if err.code == rusqlite::ErrorCode::ConstraintViolation
+                    && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
             {
                 // Two different collisions arrive here as the same primary
                 // result code, and they mean opposite things to the caller, so
@@ -2998,6 +3006,9 @@ impl MetadataStore {
                 return Ok(false);
             }
         }
+        if self.max_owner_id()?.is_some() {
+            return Ok(false);
+        }
         Ok(!(self.has_store_attributes_table
             && self
                 .conn
@@ -3038,7 +3049,8 @@ fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
 fn map_association_violation(e: rusqlite::Error, detail: &str) -> TimeSeriesError {
     match e {
         rusqlite::Error::SqliteFailure(err, _)
-            if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            if err.code == rusqlite::ErrorCode::ConstraintViolation
+                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
         {
             TimeSeriesError::DuplicateAssociation(detail.to_string())
         }
@@ -3079,7 +3091,8 @@ fn parse_feature_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, Featu
 fn map_unique_violation(e: rusqlite::Error) -> TimeSeriesError {
     match e {
         rusqlite::Error::SqliteFailure(err, _)
-            if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+            if err.code == rusqlite::ErrorCode::ConstraintViolation
+                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
         {
             TimeSeriesError::DuplicateTimeSeries
         }

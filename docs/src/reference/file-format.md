@@ -676,10 +676,10 @@ which is a format change, unlike the tables themselves.
 ### Properties shared by both association tables
 
 Neither table has a **foreign key** — to `time_series_associations` or anywhere else — and neither
-cascades. The endpoints live in the consumer's object graph, not in this store, so the store never
-observes a component or attribute being deleted and a cascade could never fire. Removing a time
-series therefore leaves both tables untouched, and vice versa; consumers issue both calls when they
-want both effects.
+cascades. The endpoints live in the consumer's object graph, not in this store, so unless the
+consumer [registers its owners](#owners-and-owner_references) the store never observes a component
+or attribute being deleted. Removing a time series therefore leaves both tables untouched, and vice
+versa; consumers issue both calls when they want both effects.
 
 Both are also independent of each other: the same integer may name a row in each without collision.
 
@@ -698,6 +698,39 @@ One consequence of the additive era survives, and is still required: **opening r
 DDL at all**, so reads of a missing table return empty results (`0`, `false`, no rows) rather than
 failing. That tolerance is not vestigial — it is what lets a read-only open work on a store whose
 catalog was never opened for writing.
+
+### `owners` and `owner_references`
+
+An optional registry of the components and supplemental attributes whose ids the other tables use.
+The consumer still holds them; a row here is the part of each that lets SQLite check what refers to
+it.
+
+```sql
+CREATE TABLE owners (
+    id       INTEGER PRIMARY KEY NOT NULL,
+    category INTEGER NOT NULL CHECK(category IN (0,1)),
+    type     TEXT    NOT NULL,
+    name     TEXT
+);
+CREATE UNIQUE INDEX uq_owner_name ON owners(type, name);
+
+CREATE TABLE owner_references (
+    owner_id  INTEGER NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    field     TEXT    NOT NULL,
+    target_id INTEGER NOT NULL REFERENCES owners(id),
+    PRIMARY KEY (owner_id, field, target_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_owner_reference_target ON owner_references(target_id);
+```
+
+`id` is the consumer's own and unique across both categories. `category` holds the same codes as
+`owner_category`.
+
+**The registry is opt-in.** While `owners` is empty, an owner id is a bare integer that nothing
+checks. Once it has a row, triggers on `time_series_associations` and both association tables refuse
+an insert, or a change of owner, that names an owner it does not have. Rows from before that are not
+checked. The tables and triggers are additive: an existing store gains them on its first writable
+open.
 
 ### `store_attributes`
 

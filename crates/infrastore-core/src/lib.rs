@@ -38,7 +38,7 @@ pub use error::{Result, TimeSeriesError};
 // apart -- and `hash_hex`/`hash_from_hex` to render a 32-byte hash as hex and back.
 pub use hash::{array_hash, hash_from_hex, hash_hex, timestamps_hash};
 pub use metadata::{
-    ForecastSummaryRow, ParentChildAssociation, ParentChildFilter, StaticSummaryRow,
+    ForecastSummaryRow, Owner, ParentChildAssociation, ParentChildFilter, StaticSummaryRow,
     SupplementalAttributeAssociation, SupplementalAttributeFilter, SupplementalAttributeSummaryRow,
     TimeSeriesCountSummaryRow,
 };
