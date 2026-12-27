@@ -75,7 +75,9 @@ bump plus an append-only migration**, not a re-created store. A catalog written 
 `time_series_type` `CHECK` from `BETWEEN 0 AND 5` to `>= 0`, is the first such change and takes **no
 `DATA_FORMAT_VERSION` bump at all** — nothing in the HDF5 file moves, so a `0.19.0` store upgrades
 in place on its first writable open. Catalog revision 3 adds the nullable `per_unit_of` column with
-a plain `ALTER TABLE … ADD COLUMN`, likewise with no `DATA_FORMAT_VERSION` bump. See
+a plain `ALTER TABLE … ADD COLUMN`, likewise with no `DATA_FORMAT_VERSION` bump. Catalog revision 4
+rebuilds `time_series_associations` and both association tables with foreign keys to `owners`, again
+with no `DATA_FORMAT_VERSION` bump. See
 [Upgrade a store in place](../explanation/design-choices.md#upgrade-a-store-in-place-rather-than-bricking-it).
 
 `PersistentTimeSeries` (storage code 6) is the first _type_ to arrive through that door, and it
@@ -630,7 +632,11 @@ CREATE TABLE supplemental_attribute_associations (
     component_id   INTEGER NOT NULL,
     component_type TEXT    NOT NULL,
     attribute_id   INTEGER NOT NULL,
-    attribute_type TEXT    NOT NULL
+    attribute_type TEXT    NOT NULL,
+    component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
+    attribute_category INTEGER NOT NULL DEFAULT 1 CHECK(attribute_category = 1),
+    FOREIGN KEY (component_id, component_category) REFERENCES owners(id, category),
+    FOREIGN KEY (attribute_id, attribute_category) REFERENCES owners(id, category)
 );
 
 CREATE UNIQUE INDEX uq_sa_assoc
@@ -650,8 +656,7 @@ exact pair is constrained.
 ### `parent_child_associations`
 
 Directed edges between components — a generator (parent) connected to a bus (child), say. Both
-endpoints are always components, which is why there is no category column: a supplemental attribute
-cannot appear here by construction.
+endpoints are always components: a supplemental attribute cannot appear here by construction.
 
 ```sql
 CREATE TABLE parent_child_associations (
@@ -659,7 +664,10 @@ CREATE TABLE parent_child_associations (
     parent_id   INTEGER NOT NULL,
     parent_type TEXT    NOT NULL,
     child_id    INTEGER NOT NULL,
-    child_type  TEXT    NOT NULL
+    child_type  TEXT    NOT NULL,
+    component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
+    FOREIGN KEY (parent_id, component_category) REFERENCES owners(id, category),
+    FOREIGN KEY (child_id, component_category) REFERENCES owners(id, category)
 );
 
 CREATE UNIQUE INDEX uq_parent_child
@@ -675,11 +683,13 @@ which is a format change, unlike the tables themselves.
 
 ### Properties shared by both association tables
 
-Neither table has a **foreign key** — to `time_series_associations` or anywhere else — and neither
-cascades. The endpoints live in the consumer's object graph, not in this store, so unless the
-consumer [registers its owners](#owners-and-owner_references) the store never observes a component
-or attribute being deleted. Removing a time series therefore leaves both tables untouched, and vice
-versa; consumers issue both calls when they want both effects.
+Neither table has a foreign key to `time_series_associations`, and neither cascades. Their only
+foreign keys are to [`owners`](#owners-and-owner_references), and only a store that requires owners
+enforces them. The category columns are constants that no write names: they let a foreign key say
+that an end must be a component, or a supplemental attribute. The endpoints live in the consumer's
+object graph, not in this store, so unless the consumer registers its owners the store never
+observes a component or attribute being deleted. Removing a time series therefore leaves both tables
+untouched, and vice versa; consumers issue both calls when they want both effects.
 
 Both are also independent of each other: the same integer may name a row in each without collision.
 
@@ -721,16 +731,35 @@ CREATE TABLE owner_references (
     PRIMARY KEY (owner_id, field, target_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_owner_reference_target ON owner_references(target_id);
+CREATE UNIQUE INDEX uq_owner_id_category ON owners(id, category);
+
+CREATE TABLE catalog_options (
+    name TEXT PRIMARY KEY NOT NULL
+) WITHOUT ROWID;
 ```
 
 `id` is the consumer's own and unique across both categories. `category` holds the same codes as
 `owner_category`.
 
-**The registry is opt-in.** While `owners` is empty, an owner id is a bare integer that nothing
-checks. Once it has a row, triggers on `time_series_associations` and both association tables refuse
-an insert, or a change of owner, that names an owner it does not have. Rows from before that are not
-checked. The tables and triggers are additive: an existing store gains them on its first writable
-open.
+`uq_owner_id_category` is the key that the other tables refer to. `time_series_associations` has
+
+```sql
+FOREIGN KEY (owner_id, owner_category) REFERENCES owners(id, category)
+```
+
+and each association table has one such key for each of its two ends. The category is in the key, so
+that a row cannot name an owner of the wrong kind.
+
+**The registry is opt-in, and the store decides once.** `Store::require_owners`, called on a store
+before anything is added to it, writes the row `require_owners` to `catalog_options`. It is never
+removed. Every connection to such a catalog sets `PRAGMA foreign_keys = ON`, and SQLite then refuses
+an insert, or a change of owner, that names an owner the store does not have. Every connection to
+any other catalog sets it `OFF`: an owner id is a bare integer that nothing checks, and the store
+refuses to register an owner.
+
+The pragma belongs to a connection, not to the file. A program that writes a catalog without this
+library must set it the same way. The SQLite that some libraries bundle has it on by default, and
+then refuses every row of a store that does not require owners.
 
 ### `store_attributes`
 

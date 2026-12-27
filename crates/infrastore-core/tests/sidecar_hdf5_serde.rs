@@ -59,6 +59,9 @@ struct RawAssocRow<'a> {
 }
 
 fn insert_association_row(conn: &rusqlite::Connection, row: &RawAssocRow) {
+    // As the store has them for a catalog that does not require owners. The
+    // SQLite that rusqlite bundles turns them on by default.
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
     conn.execute(
         "INSERT INTO time_series_associations
          (owner_id, owner_type, owner_category, time_series_type, name, data_hash,

@@ -5223,11 +5223,33 @@ impl Store {
     // An optional registry of the components and supplemental attributes that
     // time series and associations name. See `crate::metadata::owners`.
 
+    /// Make this store require owners: from now on, and in every later open,
+    /// each time series and each association must name a registered owner of
+    /// the right category, or fail with [`TimeSeriesError::UnregisteredOwner`].
+    /// SQLite checks it, with foreign keys.
+    ///
+    /// Call it once on a new store, before anything is added. It cannot be
+    /// undone. Calling it again does nothing. A store that is never told this
+    /// takes any owner id, and has no registry.
+    ///
+    /// Fails with [`TimeSeriesError::UnregisteredOwner`] if the store already
+    /// has a row whose owner is not registered, and with
+    /// [`TimeSeriesError::InvalidParameter`] inside a transaction.
+    pub fn require_owners(&mut self) -> Result<()> {
+        self.check_transaction_alive()?;
+        self.metadata.require_owners()
+    }
+
+    /// Whether [`Self::require_owners`] was called on this store.
+    pub fn requires_owners(&self) -> Result<bool> {
+        self.metadata.owners_required()
+    }
+
     /// Register owners, all or none. They can refer to each other in any order.
     ///
-    /// From the first registered owner on, the store refuses new time series and
-    /// associations that name an owner it does not have, with
-    /// [`TimeSeriesError::UnregisteredOwner`]. Rows it already had are not checked.
+    /// Only a store that requires owners has a registry: see
+    /// [`Self::require_owners`]. Any other fails with
+    /// [`TimeSeriesError::InvalidParameter`].
     ///
     /// Fails with [`TimeSeriesError::OwnerConflict`] if an id is in use, or a name
     /// is in use within a type, and with [`TimeSeriesError::UnregisteredOwner`] if

@@ -1,9 +1,10 @@
 //! The optional registry of owners: the components and supplemental attributes
 //! that time series and associations name by id.
 //!
-//! A store that registers none behaves as it always has: owner ids are bare
-//! integers that nothing checks. Once a store has registered one, the triggers
-//! in [`super::schema`] refuse new rows that name an owner it does not have.
+//! A store that does not require owners behaves as it always has: owner ids are
+//! bare integers that nothing checks, and it has no registry. In a store that
+//! requires them, the foreign keys in [`super::schema`] refuse rows that name
+//! an owner it does not have.
 
 use rusqlite::{Connection, OptionalExtension, ffi, params};
 
@@ -67,6 +68,13 @@ impl MetadataStore {
     /// Insert owners, then their references, so that owners of one batch can
     /// refer to each other in any order.
     pub fn insert_owners(tx: &Connection, owners: &[Owner]) -> Result<()> {
+        if !super::owners_required(tx)? {
+            return Err(TimeSeriesError::InvalidParameter(
+                "this store does not require owners, so it would not check them: \
+                 call require_owners on the store before anything is added to it"
+                    .into(),
+            ));
+        }
         let mut insert = tx.prepare_cached(
             "INSERT INTO owners (id, category, type, name) VALUES (?1, ?2, ?3, ?4)",
         )?;
@@ -182,6 +190,47 @@ impl MetadataStore {
         tx.prepare_cached("DELETE FROM owners WHERE id = ?1")?
             .execute(params![id])?;
         Ok(hashes)
+    }
+
+    /// Whether this store requires owners.
+    pub fn owners_required(&self) -> Result<bool> {
+        super::owners_required(&self.conn)
+    }
+
+    /// Make every time series and association name a registered owner, from
+    /// now on and in every later open. See [`crate::Store::require_owners`].
+    pub fn require_owners(&self) -> Result<()> {
+        if self.read_only {
+            return Err(TimeSeriesError::ReadOnlyStore);
+        }
+        if self.owners_required()? {
+            return Ok(());
+        }
+        // SQLite ignores the pragma below inside a transaction, without saying
+        // so: the store would look checked and not be.
+        if !self.conn.is_autocommit() {
+            return Err(TimeSeriesError::InvalidParameter(
+                "require_owners cannot run inside a transaction".into(),
+            ));
+        }
+        let unowned: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |r| r.get(0),
+        )?;
+        if unowned {
+            return Err(TimeSeriesError::UnregisteredOwner(
+                "the store already has time series or associations whose owner is not \
+                 registered: require owners before anything is added to it"
+                    .into(),
+            ));
+        }
+        self.conn.execute(
+            "INSERT INTO catalog_options (name) VALUES ('require_owners')",
+            [],
+        )?;
+        self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        Ok(())
     }
 
     pub fn get_owner(&self, id: i64) -> Result<Option<Owner>> {

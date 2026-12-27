@@ -68,8 +68,8 @@ pub enum TimeSeriesError {
     DuplicateAssociationId(i64),
 
     /// A row names a component or supplemental attribute that is not in the
-    /// store's registry of owners. Only a store that has registered owners
-    /// (see [`crate::Store::register_owners`]) can raise it.
+    /// store's registry of owners. Only a store that requires owners
+    /// (see [`crate::Store::require_owners`]) can raise it.
     #[error("unregistered owner: {0}")]
     UnregisteredOwner(String),
 
@@ -172,15 +172,20 @@ pub enum TimeSeriesError {
     Serde(#[from] serde_json::Error),
 }
 
-/// The catalog's triggers do one thing: refuse a row whose owner is not
-/// registered. Every other SQLite error passes through.
+/// The catalog's only foreign keys are to its registry of owners, so a row that
+/// fails one names an owner that is not registered. SQLite does not say which
+/// row or which table. Every other SQLite error passes through.
 impl From<rusqlite::Error> for TimeSeriesError {
     fn from(e: rusqlite::Error) -> Self {
         match e {
-            rusqlite::Error::SqliteFailure(err, Some(message))
-                if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
+            rusqlite::Error::SqliteFailure(err, _)
+                if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
             {
-                Self::UnregisteredOwner(message)
+                Self::UnregisteredOwner(
+                    "a time series or an association names an owner that is not registered, \
+                     or one of the wrong category"
+                        .into(),
+                )
             }
             other => Self::Sqlite(other),
         }

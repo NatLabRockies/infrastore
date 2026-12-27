@@ -59,7 +59,7 @@ use crate::error::{Result, TimeSeriesError};
 /// Monotonic revision of the SQLite catalog shape. Bumped by any change the
 /// idempotent DDL cannot make to an existing catalog: a new column, a changed
 /// CHECK, a rebuilt table, a backfill. See the module docs.
-pub const CATALOG_SCHEMA_REVISION: i64 = 3;
+pub const CATALOG_SCHEMA_REVISION: i64 = 4;
 
 /// The revision an unstamped catalog is taken to be at — any pre-ladder build's
 /// shape, not one particular release's. See the module docs for why this needs
@@ -89,6 +89,11 @@ static MIGRATIONS: &[Migration] = &[
         revision: 3,
         description: "add the time_series_associations per_unit_of column",
         apply: add_per_unit_of,
+    },
+    Migration {
+        revision: 4,
+        description: "rebuild the three association tables with foreign keys to owners",
+        apply: reference_owners,
     },
 ];
 
@@ -238,6 +243,140 @@ fn add_per_unit_of(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
+/// The tables revision 4 rebuilds: the name, the shape it produces, and the
+/// columns it copies. Frozen snapshots, like [`REVISION_2_ASSOCIATIONS_TABLE`].
+///
+/// Each differs from the revision-3 shape only in its foreign keys to
+/// `owners`, and in the constant category columns that the two association
+/// tables need to state them. The copy leaves those columns to their defaults.
+const REVISION_4_TABLES: [(&str, &str, &str); 3] = [
+    (
+        "time_series_associations",
+        "\
+CREATE TABLE time_series_associations_new (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id          INTEGER NOT NULL,
+    owner_type        TEXT    NOT NULL,
+    owner_category    INTEGER NOT NULL CHECK(owner_category IN (0,1)),
+    time_series_type  INTEGER NOT NULL
+                      CHECK(typeof(time_series_type) = 'integer' AND time_series_type >= 0),
+    name              TEXT    NOT NULL,
+    initial_timestamp TEXT,
+    resolution        TEXT,
+    length            INTEGER,
+    horizon           TEXT,
+    interval          TEXT,
+    count             INTEGER,
+    timestamps_hash   BLOB,
+    units             TEXT,
+    quantity_kind     TEXT,
+    unit_system       TEXT,
+    time_reference    TEXT,
+    component_field   TEXT,
+    per_unit_of       TEXT,
+    percentiles_json  TEXT,
+    element_type      TEXT    NOT NULL DEFAULT 'f64',
+    element_shape     TEXT,
+    application_data  TEXT,
+    data_hash         BLOB    NOT NULL,
+    features_hash     BLOB    NOT NULL,
+    FOREIGN KEY (owner_id, owner_category) REFERENCES owners(id, category)
+)",
+        "id, owner_id, owner_type, owner_category, time_series_type, name, \
+         initial_timestamp, resolution, length, horizon, interval, count, \
+         timestamps_hash, units, quantity_kind, unit_system, time_reference, \
+         component_field, per_unit_of, percentiles_json, element_type, element_shape, \
+         application_data, data_hash, features_hash",
+    ),
+    (
+        "supplemental_attribute_associations",
+        "\
+CREATE TABLE supplemental_attribute_associations_new (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    component_id   INTEGER NOT NULL,
+    component_type TEXT    NOT NULL,
+    attribute_id   INTEGER NOT NULL,
+    attribute_type TEXT    NOT NULL,
+    component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
+    attribute_category INTEGER NOT NULL DEFAULT 1 CHECK(attribute_category = 1),
+    FOREIGN KEY (component_id, component_category) REFERENCES owners(id, category),
+    FOREIGN KEY (attribute_id, attribute_category) REFERENCES owners(id, category)
+)",
+        "id, component_id, component_type, attribute_id, attribute_type",
+    ),
+    (
+        "parent_child_associations",
+        "\
+CREATE TABLE parent_child_associations_new (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id   INTEGER NOT NULL,
+    parent_type TEXT    NOT NULL,
+    child_id    INTEGER NOT NULL,
+    child_type  TEXT    NOT NULL,
+    component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
+    FOREIGN KEY (parent_id, component_category) REFERENCES owners(id, category),
+    FOREIGN KEY (child_id, component_category) REFERENCES owners(id, category)
+)",
+        "id, parent_id, parent_type, child_id, child_type",
+    ),
+];
+
+/// Revision 4: give the three association tables foreign keys to `owners`.
+///
+/// They replace the triggers that checked the owner of a new row. SQLite cannot
+/// add a foreign key to a table that exists, so each table is rebuilt, the way
+/// [`relax_time_series_type_check`] does it: the view goes first, and the
+/// `AUTOINCREMENT` mark is carried across by hand. Dropping a table drops its
+/// triggers, so the old ones need no statement of their own.
+///
+/// A table that is not there is left for the DDL pass to create: the two
+/// association tables are additive, and an old catalog may have neither.
+///
+/// No store requires owners when this runs, so the rows are not checked, and
+/// `owners` need not exist yet. A store that registered owners under the
+/// triggers keeps them; `Store::require_owners` then makes them binding, if
+/// every row names one.
+fn reference_owners(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute_batch("DROP VIEW IF EXISTS time_series_readable;")?;
+    let has_sequence = super::table_exists(tx, "sqlite_sequence")?;
+    for (table, create, columns) in REVISION_4_TABLES {
+        if !super::table_exists(tx, table)? {
+            continue;
+        }
+        let previous_seq: Option<i64> = if has_sequence {
+            tx.query_row(
+                "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+                [table],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
+        tx.execute_batch(create)?;
+        tx.execute_batch(&format!(
+            "INSERT INTO {table}_new ({columns}) SELECT {columns} FROM {table};
+             DROP TABLE {table};
+             ALTER TABLE {table}_new RENAME TO {table};"
+        ))?;
+        if let Some(seq) = previous_seq {
+            // As in revision 2: insert for a table the copy left empty, then
+            // raise the mark, and never lower it.
+            tx.execute(
+                "INSERT INTO sqlite_sequence (name, seq)
+                 SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?1)",
+                params![table, seq],
+            )?;
+            tx.execute(
+                "UPDATE sqlite_sequence SET seq = ?2 WHERE name = ?1 AND seq < ?2",
+                params![table, seq],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// The revision stamped in `schema_version`, or [`BASE_REVISION`] when the
 /// table or its row is absent.
 ///
@@ -322,6 +461,9 @@ pub(super) fn check_read_only(conn: &Connection) -> Result<()> {
 ///
 /// See the module docs for why the migrations run before the DDL.
 pub(super) fn apply(conn: &Connection) -> Result<usize> {
+    // Off for the ladder and for the DDL, whatever SQLite was built to default
+    // to. See the ladder below.
+    conn.execute_batch("PRAGMA foreign_keys=OFF;")?;
     // Same order as `check_read_only`, and for the same reason: a catalog from
     // a newer build is refused before this one writes anything to it, table or
     // no table.
@@ -344,18 +486,12 @@ pub(super) fn apply(conn: &Connection) -> Result<usize> {
 
     let mut ran = 0;
     if found < CATALOG_SCHEMA_REVISION {
-        // Outside the transaction, and it has to be: SQLite silently ignores
-        // this pragma inside one, so setting it after `BEGIN` would leave
-        // foreign keys enforced during the rebuild without saying so. There
-        // are no foreign keys in this schema today; the discipline is here for
-        // the migration that adds one.
-        conn.execute_batch("PRAGMA foreign_keys=OFF;")?;
-        let result = run_ladder(conn, found, &mut ran);
-        // Restore the connection's normal setting whether or not the ladder
-        // succeeded — `MetadataStore::init` turned it on and the rest of the
-        // session expects it on.
-        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
-        result?;
+        // Foreign keys are off here, and have to be: a rebuild drops a table
+        // that others refer to. `apply`'s caller sets the pragma before any
+        // transaction, because SQLite silently ignores it inside one, and
+        // `MetadataStore::init` turns it on afterwards for a store that
+        // requires owners.
+        run_ladder(conn, found, &mut ran)?;
     }
 
     // Additive catch-up: new tables, new indexes (including the ones a rebuild
@@ -385,11 +521,15 @@ fn run_ladder(conn: &Connection, found: i64, ran: &mut usize) -> Result<()> {
         // inconsistency this ladder exists to prevent.
         write_revision(&tx, migration.revision)?;
         // A rebuild that stranded a reference would be far worse than a failed
-        // migration, so verify before committing rather than after.
-        let violations: i64 =
+        // migration, so verify before committing rather than after. Only a
+        // store that requires owners has references that must hold.
+        let violations: i64 = if super::owners_required(&tx)? {
             tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
                 r.get(0)
-            })?;
+            })?
+        } else {
+            0
+        };
         if violations > 0 {
             return Err(TimeSeriesError::IntegrityError(format!(
                 "catalog migration to revision {} left {violations} foreign-key \
@@ -499,7 +639,7 @@ CREATE TABLE time_series_associations (
             .expect("a revision-1 catalog keeps a mark");
         assert_eq!(mark_before, 2);
 
-        assert_eq!(apply(&conn).expect("apply"), 2);
+        assert_eq!(apply(&conn).expect("apply"), 3);
 
         let sql: String = conn
             .query_row(
@@ -539,7 +679,7 @@ CREATE TABLE time_series_associations (
     #[test]
     fn the_rebuild_survives_the_view_and_indexes_that_name_the_table() {
         let conn = revision_1_catalog();
-        assert_eq!(apply(&conn).expect("apply"), 2);
+        assert_eq!(apply(&conn).expect("apply"), 3);
         // The DDL pass after the ladder puts both back, with current
         // definitions rather than the fixture's stand-ins.
         let objects: Vec<String> = conn
@@ -560,6 +700,63 @@ CREATE TABLE time_series_associations (
             )
             .expect("view sql");
         assert!(sql.contains("Scenarios"), "{sql}");
+    }
+
+    /// Revision 4 leaves each association table as a fresh catalog has it:
+    /// the same foreign keys, no trigger, every row, and the id mark.
+    #[test]
+    fn revision_4_gives_the_association_tables_their_foreign_keys() {
+        let conn = revision_1_catalog();
+        // The two association tables and the registry, as revision 3 had them,
+        // with one of its triggers.
+        conn.execute_batch(
+            "CREATE TABLE owners (id INTEGER PRIMARY KEY NOT NULL, category INTEGER NOT NULL,
+                 type TEXT NOT NULL, name TEXT);
+             CREATE TABLE supplemental_attribute_associations (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 component_id INTEGER NOT NULL, component_type TEXT NOT NULL,
+                 attribute_id INTEGER NOT NULL, attribute_type TEXT NOT NULL);
+             CREATE TABLE parent_child_associations (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 parent_id INTEGER NOT NULL, parent_type TEXT NOT NULL,
+                 child_id INTEGER NOT NULL, child_type TEXT NOT NULL);
+             INSERT INTO supplemental_attribute_associations
+                 (component_id, component_type, attribute_id, attribute_type)
+             VALUES (7, 'Generator', 8, 'Outage'), (7, 'Generator', 9, 'Outage');
+             DELETE FROM supplemental_attribute_associations WHERE attribute_id = 9;
+             INSERT INTO parent_child_associations
+                 (parent_id, parent_type, child_id, child_type)
+             VALUES (7, 'Generator', 1, 'Bus');
+             CREATE TRIGGER pc_insert_needs_owners BEFORE INSERT ON parent_child_associations
+             WHEN EXISTS (SELECT 1 FROM owners)
+             BEGIN SELECT RAISE(ABORT, 'not registered'); END;",
+        )
+        .expect("revision-3 tables");
+        apply(&conn).expect("apply");
+        let fresh = Connection::open_in_memory().expect("in-memory database");
+        apply(&fresh).expect("apply");
+
+        let count = |conn: &Connection, sql: &str| -> i64 {
+            conn.query_row(sql, [], |r| r.get(0)).expect(sql)
+        };
+        for (table, keys) in [
+            ("time_series_associations", 2),
+            ("supplemental_attribute_associations", 4),
+            ("parent_child_associations", 4),
+        ] {
+            // One row per column of each key.
+            let sql = format!("SELECT COUNT(*) FROM pragma_foreign_key_list('{table}')");
+            assert_eq!(count(&conn, &sql), keys, "{table}");
+            assert_eq!(count(&fresh, &sql), keys, "{table}");
+            assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 1);
+        }
+        let triggers = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'";
+        assert_eq!(count(&conn, triggers), 0);
+        assert_eq!(count(&fresh, triggers), 0);
+        // The deleted association had id 2, and it is not issued again.
+        let mark = "SELECT seq FROM sqlite_sequence \
+                    WHERE name = 'supplemental_attribute_associations'";
+        assert_eq!(count(&conn, mark), 2);
     }
 
     /// Revision 3 adds `per_unit_of` to every existing row as NULL, and the
@@ -638,7 +835,7 @@ CREATE TABLE time_series_associations (
             "revision 1 must refuse a code-6 row"
         );
 
-        assert_eq!(apply(&conn).expect("apply"), 2);
+        assert_eq!(apply(&conn).expect("apply"), 3);
         assert_eq!(
             read_revision(&conn).expect("revision"),
             CATALOG_SCHEMA_REVISION
@@ -741,7 +938,7 @@ CREATE TABLE time_series_associations (
     #[test]
     fn a_second_apply_runs_no_migration() {
         let conn = revision_1_catalog();
-        assert_eq!(apply(&conn).expect("first apply"), 2);
+        assert_eq!(apply(&conn).expect("first apply"), 3);
         assert_eq!(apply(&conn).expect("second apply"), 0);
         assert_eq!(
             read_revision(&conn).expect("revision"),
@@ -808,7 +1005,7 @@ CREATE TABLE time_series_associations (
         )
         .expect("seed row");
 
-        assert_eq!(apply(&conn).expect("apply"), 2);
+        assert_eq!(apply(&conn).expect("apply"), 3);
         assert_eq!(
             read_revision(&conn).expect("revision"),
             CATALOG_SCHEMA_REVISION

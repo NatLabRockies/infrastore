@@ -121,6 +121,10 @@
 /// plain `ALTER TABLE … ADD COLUMN`, so existing rows read it as unset and a
 /// 0.19.0 store upgrades in place on its first writable open.
 ///
+/// Catalog revision 4 takes no bump either. It rebuilds
+/// `time_series_associations` and the two association tables with foreign keys
+/// to `owners`, which only a store that requires owners enforces.
+///
 /// `PersistentTimeSeries` (storage code 6) is the first *type* to arrive
 /// through that door, and it likewise takes no bump. The HDF5 layout is
 /// untouched — a persistent series pools into the same `nsts_…` datasets as a

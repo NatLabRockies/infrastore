@@ -2592,6 +2592,9 @@ fn the_association_catalogs_are_readable_from_the_cli() {
     let mut sqlite = store.clone().into_os_string();
     sqlite.push(".sqlite");
     let conn = rusqlite::Connection::open(PathBuf::from(sqlite)).unwrap();
+    // As the store has them for a catalog that does not require owners. The
+    // SQLite that rusqlite bundles turns them on by default.
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
     conn.execute(
         "INSERT INTO supplemental_attribute_associations
              (component_id, component_type, attribute_id, attribute_type)

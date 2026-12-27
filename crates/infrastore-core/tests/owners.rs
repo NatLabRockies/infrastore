@@ -1,5 +1,5 @@
-//! Tests for the optional registry of owners: what it checks once a store uses
-//! it, and that a store that does not is unaffected.
+//! Tests for the optional registry of owners: what a store that requires owners
+//! checks, and that a store that does not is unaffected.
 
 use chrono::{Duration, TimeZone, Utc};
 use infrastore_core::{
@@ -29,6 +29,7 @@ fn attribute(id: i64) -> Owner {
 /// comes first, so its reference is to an owner later in the batch.
 fn registered() -> Store {
     let mut store = Store::create(None, true).unwrap();
+    store.require_owners().unwrap();
     store
         .register_owners(&[
             owner(3, "Generator", Some("g"), &[("bus", 1)]),
@@ -84,6 +85,31 @@ fn a_store_without_owners_checks_nothing() {
         .unwrap();
     store.add_parent_child_association(edge(99, 97)).unwrap();
     assert_eq!(store.max_owner_id().unwrap(), None);
+    assert!(!store.requires_owners().unwrap());
+    // It has no registry: one that checks nothing would only look safe.
+    let bus = owner(1, "Bus", None, &[]);
+    assert!(message(store.register_owners(&[bus])).contains("does not require owners"));
+    // And it is too late to ask for one.
+    assert!(message(store.require_owners()).contains("already has time series or associations"));
+    assert!(!store.requires_owners().unwrap());
+}
+
+#[test]
+fn requiring_owners_is_decided_once_outside_a_transaction() {
+    let mut store = Store::create(None, true).unwrap();
+    store.begin_transaction().unwrap();
+    assert!(message(store.require_owners()).contains("inside a transaction"));
+    store.rollback_transaction().unwrap();
+    assert!(!store.requires_owners().unwrap());
+
+    store.require_owners().unwrap();
+    store.require_owners().unwrap();
+    assert!(store.requires_owners().unwrap());
+    // With no owner registered yet, every owner id is refused.
+    assert!(matches!(
+        add_series(&mut store, 1, 1.0),
+        Err(TimeSeriesError::UnregisteredOwner(_))
+    ));
 }
 
 #[test]
@@ -226,7 +252,7 @@ fn a_rollback_restores_a_removed_owner() {
     assert!(store.verify_integrity().unwrap().ok());
 }
 
-/// Every way to open a catalog enforces foreign keys, which SQLite leaves off by default.
+/// Every way to open a catalog that requires owners enforces foreign keys.
 #[test]
 fn owners_survive_a_save_and_are_still_checked() {
     let dir = tempfile::tempdir().unwrap();
@@ -237,6 +263,7 @@ fn owners_survive_a_save_and_are_still_checked() {
     drop(store);
     for catalog in [CatalogMode::Attached, CatalogMode::InMemory] {
         let mut store = Store::open_with_catalog(&path, false, catalog).unwrap();
+        assert!(store.requires_owners().unwrap());
         assert_eq!(store.get_owner(3).unwrap().unwrap().references.len(), 1);
         let bad = owner(30, "Generator", None, &[("bus", 99)]);
         assert!(message(store.register_owners(&[bad])).contains("bus is 99"));

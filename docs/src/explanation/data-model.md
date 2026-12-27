@@ -388,7 +388,7 @@ different edge. There is no relationship-kind column, so a given pair may be rel
 
 ### Properties shared by both
 
-Two consequences of the deliberate absence of foreign keys and cascades:
+Two consequences of the deliberate absence of cascades, and of foreign keys between these tables:
 
 - **Associations and time series are independent in both directions.** Removing a component's time
   series does not remove its attribute attachments or its edges, and removing either does not touch
@@ -413,17 +413,22 @@ deliberately narrower for now.
 ### Registering owners
 
 By default the store takes an owner id on trust: it accepts a time series for a component that does
-not exist, and never learns that one was deleted. A consumer that wants the store to check can
-register its components and supplemental attributes, each with its type, its name, and the ids it
-refers to. From then on:
+not exist, and never learns that one was deleted. A consumer that wants the store to check says so
+once, with `require_owners`, on a new store before it adds anything. It then registers its
+components and supplemental attributes, each with its type, its name, and the ids it refers to. In
+such a store:
 
 - a time series or association must name a registered owner of the right category;
 - names are unique within a type, and a reference must be to a registered owner;
 - an owner that another refers to cannot be removed, and removing one takes its time series and
   associations with it, in one transaction.
 
-The store records no more of a component than that, and a store with no registered owners behaves as
-it always has. The registry is available only in the Rust core.
+SQLite checks the first two with foreign keys, which the store turns on for a catalog that requires
+owners and off for every other. The choice is kept in the file and cannot be undone.
+
+The store records no more of a component than that. A store that does not require owners behaves as
+it always has, and has no registry: registering an owner in it is an error, because nothing would
+check it. The registry is available only in the Rust core.
 
 ## Store attributes
 

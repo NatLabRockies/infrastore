@@ -866,6 +866,8 @@ pub struct Owner {
     pub references: Vec<(String, i64)>,   // (field, id of another owner)
 }
 
+fn require_owners(&mut self) -> Result<()>;
+fn requires_owners(&self) -> Result<bool>;
 fn register_owners(&mut self, owners: &[Owner]) -> Result<()>;
 fn update_owner(&mut self, owner: &Owner) -> Result<()>;
 fn remove_owner(&mut self, id: i64) -> Result<()>;
@@ -873,7 +875,12 @@ fn get_owner(&self, id: i64) -> Result<Option<Owner>>;
 fn max_owner_id(&self) -> Result<Option<i64>>;
 ```
 
-- **`register_owners`** — All-or-nothing. Owners of one call can refer to each other in any order.
+- **`require_owners`** — Call it once on a new store, before anything is added. From then on, and in
+  every later open, a time series or association must name a registered owner of the right category.
+  It cannot be undone, and it fails inside a transaction. A store that never calls it checks no
+  owner id.
+- **`register_owners`** — Only in a store that requires owners. All-or-nothing. Owners of one call
+  can refer to each other in any order.
 - **`update_owner`** — Replaces the name and references. The id, category and type cannot change.
 - **`remove_owner`** — Also removes the owner's time series and associations, all-or-nothing.
 

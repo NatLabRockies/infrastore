@@ -1047,7 +1047,6 @@ impl MetadataStore {
     }
 
     fn init(conn: &Connection) -> Result<()> {
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         // Wait, rather than failing immediately with SQLITE_BUSY, when another
         // handle to the same on-disk artifact holds a lock (e.g. a CLI writer
         // and the read-only gRPC server overlapping). Harmless for in-memory and
@@ -1098,6 +1097,10 @@ impl MetadataStore {
         } else {
             migrate::apply(conn)?;
         }
+        // The foreign keys to `owners` bind only a store that requires owners.
+        // Said either way, because SQLite can be built with either default.
+        let foreign_keys = if owners_required(conn)? { "ON" } else { "OFF" };
+        conn.execute_batch(&format!("PRAGMA foreign_keys = {foreign_keys};"))?;
         Ok(())
     }
 
@@ -1315,7 +1318,7 @@ impl MetadataStore {
             Ok(id) => id,
             Err(rusqlite::Error::SqliteFailure(err, _))
                 if err.code == rusqlite::ErrorCode::ConstraintViolation
-                    && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
+                    && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
             {
                 // Two different collisions arrive here as the same primary
                 // result code, and they mean opposite things to the caller, so
@@ -3041,16 +3044,31 @@ fn table_exists(conn: &Connection, name: &str) -> Result<bool> {
     Ok(found.is_some())
 }
 
+/// Whether this catalog requires owners: `Store::require_owners` was called on
+/// it. See `catalog_options` in [`schema::DDL`]. A catalog from before that
+/// table does not.
+fn owners_required(conn: &Connection) -> Result<bool> {
+    if !table_exists(conn, "catalog_options")? {
+        return Ok(false);
+    }
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM catalog_options WHERE name = 'require_owners')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 /// Map a constraint violation on an association table to
 /// [`TimeSeriesError::DuplicateAssociation`], passing every other error through.
-/// The unique index on the endpoint-id pair is the only constraint either table
-/// carries, so a violation can mean nothing else. `detail` names the offending
+/// Apart from the foreign keys to `owners`, the unique index on the
+/// endpoint-id pair is the only constraint either table carries, so any other
+/// violation can mean nothing else. `detail` names the offending
 /// pair in the relationship's own vocabulary.
 fn map_association_violation(e: rusqlite::Error, detail: &str) -> TimeSeriesError {
     match e {
         rusqlite::Error::SqliteFailure(err, _)
             if err.code == rusqlite::ErrorCode::ConstraintViolation
-                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
+                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
             TimeSeriesError::DuplicateAssociation(detail.to_string())
         }
@@ -3092,7 +3110,7 @@ fn map_unique_violation(e: rusqlite::Error) -> TimeSeriesError {
     match e {
         rusqlite::Error::SqliteFailure(err, _)
             if err.code == rusqlite::ErrorCode::ConstraintViolation
-                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_TRIGGER =>
+                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
             TimeSeriesError::DuplicateTimeSeries
         }
