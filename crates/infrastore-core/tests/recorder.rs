@@ -74,6 +74,66 @@ fn the_payload_can_be_queried_with_sql() {
     assert!(day > 2_460_000.0);
 }
 
+/// Also by a program that may not write, such as `sqlite3 -readonly`.
+#[test]
+fn a_finished_file_can_be_opened_read_only() {
+    let directory = tempfile::tempdir().unwrap();
+    let count = |path: &std::path::Path| {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let conn = rusqlite::Connection::open_with_flags(path, flags).unwrap();
+        conn.query_row("SELECT count(*) FROM events", [], |r| r.get::<_, i64>(0))
+    };
+    let path = directory.path().join("events.sqlite");
+    let recorder = Recorder::create(&path).unwrap();
+    recorder.record(&Moved { step: 1 }).unwrap();
+    drop(recorder);
+    assert_eq!(count(&path).unwrap(), 1);
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+
+    // A reader that is still there keeps its place, and delays nothing.
+    let path = directory.path().join("read.sqlite");
+    let recorder = Recorder::create(&path).unwrap();
+    recorder.record(&Moved { step: 1 }).unwrap();
+    let reader = Recorder::open(&path).unwrap();
+    assert_eq!(reader.events::<Moved>().unwrap().len(), 1);
+    let began = std::time::Instant::now();
+    drop(recorder);
+    assert!(began.elapsed().as_secs() < 4);
+    assert_eq!(reader.events::<Moved>().unwrap().len(), 1);
+}
+
+#[test]
+fn events_of_all_types_come_in_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let recorder = Recorder::create(directory.path().join("events.sqlite")).unwrap();
+    recorder.record(&solved(1.0)).unwrap();
+    recorder.record(&Moved { step: 3 }).unwrap();
+    let events = recorder.events_after(0).unwrap();
+    let names: Vec<_> = events.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Solved", "Moved"]);
+    assert_eq!(recorder.events_after(events[0].id).unwrap(), events[1..]);
+    let json = serde_json::to_value(&events[1]).unwrap();
+    assert_eq!((&json["name"], &json["step"]), (&"Moved".into(), &3.into()));
+}
+
+#[test]
+fn a_field_cannot_hide_the_name_of_an_event() {
+    #[derive(Serialize)]
+    struct Named {
+        name: Option<String>,
+    }
+    impl Event for Named {
+        const NAME: &'static str = "Named";
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let recorder = Recorder::create(directory.path().join("events.sqlite")).unwrap();
+    let error = recorder.record(&Named { name: None }).unwrap_err();
+    assert!(
+        error.to_string().contains("without_name_or_timestamp"),
+        "{error}"
+    );
+}
+
 #[test]
 fn it_does_not_replace_a_file() {
     let directory = tempfile::tempdir().unwrap();

@@ -91,6 +91,7 @@ const COMMAND_GROUPS: &[(&str, &[&str])] = &[
         "Integrity & maintenance",
         &["verify", "check-consistency", "compact", "persist", "diff"],
     ),
+    ("Recorded events", &["events"]),
     ("Scaffolding", &["template", "completions", "help"]),
 ];
 
@@ -449,6 +450,24 @@ enum Commands {
         /// SingleTimeSeries' values, and `add` refuses one on the way back in.
         #[arg(long)]
         include_derived: bool,
+    },
+    /// Events that a program recorded, from their own SQLite file.
+    ///
+    /// Prints one JSON object per line unless -f says otherwise. Needs no
+    /// --store: a recorder's file is not part of one.
+    #[command(after_help = help::EVENTS)]
+    Events {
+        /// The SQLite file of the recorder.
+        file: PathBuf,
+        /// Only events with this name. Repeat it for more than one.
+        #[arg(long)]
+        name: Vec<String>,
+        /// Only the last N of the events that are there.
+        #[arg(long, value_name = "N")]
+        last: Option<usize>,
+        /// Keep printing events as they are recorded, until interrupted.
+        #[arg(long)]
+        follow: bool,
     },
     /// Generate shell completions to stdout.
     ///
@@ -858,6 +877,18 @@ fn run(cli: &Cli) -> Result<(), String> {
             table_prefix.as_deref(),
             time_range.as_deref(),
             *include_derived,
+            cli.format_given.then_some(cli.format),
+        ),
+        Commands::Events {
+            file,
+            name,
+            last,
+            follow,
+        } => commands::events::run(
+            file,
+            name,
+            *last,
+            *follow,
             cli.format_given.then_some(cli.format),
         ),
         Commands::Completions { shell } => {

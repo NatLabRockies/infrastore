@@ -271,6 +271,16 @@ Examples:
   infrastore --store demo.h5 stats
   infrastore --store demo.h5 -f json stats";
 
+pub const EVENTS: &str = "\
+Examples:
+  infrastore events events.sqlite --follow --last 10
+  infrastore events events.sqlite --name ProblemExecutionEvent
+
+Each event is one line of JSON, so the output pipes into `jq`.
+
+Follow a run on the machine that it runs on: SQLite does not support a reader on
+another machine, such as over a network file system.";
+
 pub const STORE_INFO: &str = "\
 Examples:
   infrastore --store demo.h5 store-info

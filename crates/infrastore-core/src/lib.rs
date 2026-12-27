@@ -45,7 +45,7 @@ pub use metadata::{
 };
 pub use openapi::{features_from_plain, features_to_plain};
 pub use reader::{ForecastEntry, ForecastReader, StaticGroup, StaticReader, WindowSlot};
-pub use recorder::{Event, Recorded, Recorder};
+pub use recorder::{AnyEvent, Event, Recorded, Recorder};
 pub use storage::{ArrayLocation, CompactionReport, Compression, IntegrityReport};
 pub use store::{
     AddRequest, BulkAdd, CatalogMode, ForecastParameters, ListFilter,

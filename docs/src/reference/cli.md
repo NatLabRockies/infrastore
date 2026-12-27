@@ -28,7 +28,8 @@ Every global option is accepted after the command too (`infrastore add --store d
 | `--assume-timezone <ZONE>` | Read timestamps that carry no time zone as being in this one: `UTC` (or `Z`), a fixed offset (`-07:00`, `-0700`, `-07`), or an IANA zone name (`America/Denver`). |
 | `--zoneless`               | Store timestamps that carry no time zone as the wall clocks they are, naming no instant. Mutually exclusive with `--assume-timezone`.                             |
 
-`--store` (or `INFRASTORE_STORE`) is required by every command except `template` and `completions`.
+`--store` (or `INFRASTORE_STORE`) is required by every command except `events`, `template` and
+`completions`.
 
 `-f`/`--format` applies to every command, read and write alike. The read/inspection commands
 (`list`, `get`, `grid`, `info`, `export`, `names`, `owner-types`, `owners`, `exists`, `stats`,
@@ -522,6 +523,26 @@ makes it cheap — two series hold the same numbers exactly when they carry the 
 the comparison is a set operation over the two catalogs and neither store's arrays are read. It
 exits `1` when the stores differ, so it drops straight into a CI gate; `--all` also lists the
 identical series.
+
+### Recorded events
+
+| Command  | Purpose                                                                                                                                       |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `events` | Print the events that a program wrote with a [`Recorder`](rust-api.md#recorder), and with `--follow` those of a run in progress as they come. |
+
+```sh
+infrastore events events.sqlite --follow --last 10
+infrastore events events.sqlite --name ProblemExecutionEvent
+```
+
+It takes the file of the recorder, and no `--store`. Each event is a line of JSON unless `-f` says
+otherwise: its `name` and `timestamp`, then its own fields. `--name` can be repeated. `--last N`
+starts with the last `N` events in place of all. `--follow` looks for new events once a second until
+it is interrupted, and writes only `jsonl`. Pipe it into `jq -c 'select(.status == "failed")'`, for
+example, to see only some of them.
+
+Follow a run on the machine that it runs on. SQLite does not support a reader on another machine,
+such as over a network file system.
 
 ### Scaffolding
 

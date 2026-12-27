@@ -1916,18 +1916,28 @@ pub trait Event: Serialize {
     const NAME: &'static str;             // what events of this type are filed under
 }
 pub struct Recorded<E> { pub timestamp: DateTime<Utc>, pub event: E }
+pub struct AnyEvent {
+    pub id: i64,                          // rises with each event
+    pub name: String,
+    pub timestamp: DateTime<Utc>,
+    pub payload: serde_json::Map<String, serde_json::Value>,
+}
 
 impl Recorder {
     fn create(path: impl AsRef<Path>) -> Result<Self>;   // fails if the file exists
     fn open(path: impl AsRef<Path>) -> Result<Self>;     // read-only
     fn record<E: Event>(&self, event: &E) -> Result<()>;
     fn events<E: Event + DeserializeOwned>(&self) -> Result<Vec<Recorded<E>>>;
+    fn events_after(&self, id: i64) -> Result<Vec<AnyEvent>>;   // of all types; 0 for all
 }
 ```
 
 Every event is committed on its own, so another process can read the events of a run in progress,
 and a process that crashes keeps what it recorded. JSON has no NaN or infinity, so both are written
-as `null`; declare a number that can be either as `Option<f64>`.
+as `null`; declare a number that can be either as `Option<f64>`. An event cannot have a field called
+`name` or `timestamp`.
+
+[`infrastore events FILE --follow`](cli.md#recorded-events) prints the events of a run as they come.
 
 The database has one table, `events`, with the columns `id`, `name`, `timestamp` (RFC 3339, UTC) and
 `payload`. SQLite's JSON operators read the payload:
@@ -1936,7 +1946,7 @@ The database has one table, `events`, with the columns `id`, `name`, `timestamp`
 SELECT timestamp, payload ->> 'objective' FROM events WHERE name = 'Solved';
 ```
 
-The recorder is available only in the Rust core.
+The recorder writes only from the Rust core.
 
 ## Errors
 
