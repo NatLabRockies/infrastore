@@ -3121,7 +3121,7 @@ fn map_unique_violation(e: rusqlite::Error) -> TimeSeriesError {
 /// The probe read is what forces the index to be set up: opening a connection
 /// is lazy, so without it the failure would surface later, at an arbitrary
 /// query, past any chance to fall back.
-fn open_read_only(path: &Path) -> Result<Connection> {
+pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI;
     let probe = |conn: &Connection| -> rusqlite::Result<()> {
         conn.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))

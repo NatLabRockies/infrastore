@@ -1905,6 +1905,39 @@ pub struct StaticConsistency {  // one row per resolution from check_static_cons
 }
 ```
 
+## Recorder
+
+A log of what a program does while it runs: events of the consumer's own types, each one row of JSON
+in a SQLite database. It is the counterpart of the `Recorder` in InfrastructureSystems.jl, which
+writes a file of JSON lines. A recorder has a database of its own; it is not part of a `Store`.
+
+```rust
+pub trait Event: Serialize {
+    const NAME: &'static str;             // what events of this type are filed under
+}
+pub struct Recorded<E> { pub timestamp: DateTime<Utc>, pub event: E }
+
+impl Recorder {
+    fn create(path: impl AsRef<Path>) -> Result<Self>;   // fails if the file exists
+    fn open(path: impl AsRef<Path>) -> Result<Self>;     // read-only
+    fn record<E: Event>(&self, event: &E) -> Result<()>;
+    fn events<E: Event + DeserializeOwned>(&self) -> Result<Vec<Recorded<E>>>;
+}
+```
+
+Every event is committed on its own, so another process can read the events of a run in progress,
+and a process that crashes keeps what it recorded. JSON has no NaN or infinity, so both are written
+as `null`; declare a number that can be either as `Option<f64>`.
+
+The database has one table, `events`, with the columns `id`, `name`, `timestamp` (RFC 3339, UTC) and
+`payload`. SQLite's JSON operators read the payload:
+
+```sql
+SELECT timestamp, payload ->> 'objective' FROM events WHERE name = 'Solved';
+```
+
+The recorder is available only in the Rust core.
+
 ## Errors
 
 ```rust
