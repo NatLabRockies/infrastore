@@ -468,6 +468,10 @@ enum Commands {
         /// Keep printing events as they are recorded, until interrupted.
         #[arg(long)]
         follow: bool,
+        /// How often --follow looks for new events. Fractions are allowed.
+        #[arg(long, value_name = "SECONDS", default_value = "1", requires = "follow",
+              value_parser = commands::events::parse_interval)]
+        interval: std::time::Duration,
     },
     /// Generate shell completions to stdout.
     ///
@@ -884,11 +888,13 @@ fn run(cli: &Cli) -> Result<(), String> {
             name,
             last,
             follow,
+            interval,
         } => commands::events::run(
             file,
             name,
             *last,
             *follow,
+            *interval,
             cli.format_given.then_some(cli.format),
         ),
         Commands::Completions { shell } => {

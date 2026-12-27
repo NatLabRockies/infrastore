@@ -537,9 +537,9 @@ infrastore events events.sqlite --name ProblemExecutionEvent
 
 It takes the file of the recorder, and no `--store`. Each event is a line of JSON unless `-f` says
 otherwise: its `name` and `timestamp`, then its own fields. `--name` can be repeated. `--last N`
-starts with the last `N` events in place of all. `--follow` looks for new events once a second until
-it is interrupted, and writes only `jsonl`. Pipe it into `jq -c 'select(.status == "failed")'`, for
-example, to see only some of them.
+starts with the last `N` events in place of all. `--follow` looks for new events once a second, or
+every `--interval SECONDS`, until it is interrupted, and writes only `jsonl`. Pipe it into
+`jq -c 'select(.status == "failed")'`, for example, to see only some of them.
 
 Follow a run on the machine that it runs on. SQLite does not support a reader on another machine,
 such as over a network file system.

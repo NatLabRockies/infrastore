@@ -71,6 +71,10 @@ fn prints_what_was_recorded() {
         String::from_utf8(output.stderr).unwrap()
     };
     assert!(error(&path, &["--follow", "-f", "table"]).contains("needs -f jsonl"));
+    assert!(error(&path, &["--interval", "5"]).contains("--follow"));
+    for interval in ["0", "NaN", "soon"] {
+        assert!(error(&path, &["--follow", "--interval", interval]).contains("--interval"));
+    }
     assert!(error(&directory.path().join("none"), &[]).contains("not found"));
 }
 
@@ -81,7 +85,7 @@ fn follows_a_run_to_its_end() {
     let recorder = Recorder::create(&path).unwrap();
     recorder.record(&Solved { window: 0 }).unwrap();
     recorder.record(&Solved { window: 1 }).unwrap();
-    let mut child = events(&path, &["--follow", "--last", "1"])
+    let mut child = events(&path, &["--follow", "--last", "1", "--interval", "0.1"])
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();

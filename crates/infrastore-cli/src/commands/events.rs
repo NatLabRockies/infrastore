@@ -7,8 +7,14 @@ use infrastore_core::{AnyEvent, Recorder};
 
 use crate::output::{self, Format};
 
-/// How long `--follow` waits before it looks again.
-const POLL: Duration = Duration::from_secs(1);
+/// The seconds of `--interval`. Zero would keep a processor busy.
+pub fn parse_interval(seconds: &str) -> Result<Duration, String> {
+    let seconds: f64 = seconds.parse().map_err(|e| format!("{e}"))?;
+    match Duration::try_from_secs_f64(seconds) {
+        Ok(interval) if !interval.is_zero() => Ok(interval),
+        _ => Err("must be a number of seconds above 0".into()),
+    }
+}
 
 /// `format` is `None` unless it was given: the default here is `jsonl`.
 pub fn run(
@@ -16,6 +22,7 @@ pub fn run(
     names: &[String],
     last: Option<usize>,
     follow: bool,
+    interval: Duration,
     format: Option<Format>,
 ) -> Result<(), String> {
     let format = format.unwrap_or(Format::Jsonl);
@@ -46,7 +53,7 @@ pub fn run(
         return Ok(());
     }
     loop {
-        std::thread::sleep(POLL);
+        std::thread::sleep(interval);
         output::print_items(format, &read(path, names, &mut seen)?)?;
     }
 }
