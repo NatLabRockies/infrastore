@@ -280,7 +280,7 @@ CREATE TABLE time_series_associations_new (
     application_data  TEXT,
     data_hash         BLOB    NOT NULL,
     features_hash     BLOB    NOT NULL,
-    FOREIGN KEY (owner_id, owner_category) REFERENCES owners(id, category)
+    FOREIGN KEY (owner_id, owner_category, owner_type) REFERENCES owners(id, category, type)
 )",
         "id, owner_id, owner_type, owner_category, time_series_type, name, \
          initial_timestamp, resolution, length, horizon, interval, count, \
@@ -299,8 +299,10 @@ CREATE TABLE supplemental_attribute_associations_new (
     attribute_type TEXT    NOT NULL,
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
     attribute_category INTEGER NOT NULL DEFAULT 1 CHECK(attribute_category = 1),
-    FOREIGN KEY (component_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (attribute_id, attribute_category) REFERENCES owners(id, category)
+    FOREIGN KEY (component_id, component_category, component_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (attribute_id, attribute_category, attribute_type)
+        REFERENCES owners(id, category, type)
 )",
         "id, component_id, component_type, attribute_id, attribute_type",
     ),
@@ -314,8 +316,10 @@ CREATE TABLE parent_child_associations_new (
     child_id    INTEGER NOT NULL,
     child_type  TEXT    NOT NULL,
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
-    FOREIGN KEY (parent_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (child_id, component_category) REFERENCES owners(id, category)
+    FOREIGN KEY (parent_id, component_category, parent_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (child_id, component_category, child_type)
+        REFERENCES owners(id, category, type)
 )",
         "id, parent_id, parent_type, child_id, child_type",
     ),
@@ -740,9 +744,9 @@ CREATE TABLE time_series_associations (
             conn.query_row(sql, [], |r| r.get(0)).expect(sql)
         };
         for (table, keys) in [
-            ("time_series_associations", 2),
-            ("supplemental_attribute_associations", 4),
-            ("parent_child_associations", 4),
+            ("time_series_associations", 3),
+            ("supplemental_attribute_associations", 6),
+            ("parent_child_associations", 6),
         ] {
             // One row per column of each key.
             let sql = format!("SELECT COUNT(*) FROM pragma_foreign_key_list('{table}')");

@@ -418,7 +418,7 @@ once, with `require_owners`, on a new store before it adds anything. It then reg
 components and supplemental attributes, each with its type, its name, and the ids it refers to. In
 such a store:
 
-- a time series or association must name a registered owner of the right category;
+- a time series or association must name a registered owner, with its category and type;
 - names are unique within a type, and a reference must be to a registered owner;
 - an owner that another refers to cannot be removed, and removing one takes its time series and
   associations with it, in one transaction.

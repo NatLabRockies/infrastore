@@ -876,17 +876,17 @@ fn max_owner_id(&self) -> Result<Option<i64>>;
 ```
 
 - **`require_owners`** — Call it once on a new store, before anything is added. From then on, and in
-  every later open, a time series or association must name a registered owner of the right category.
-  It cannot be undone, and it fails inside a transaction. A store that never calls it checks no
-  owner id.
+  every later open, a time series or association must name a registered owner, with its category and
+  type. `replace_owner` and the like give the rows they move the type of the new owner. It cannot be
+  undone, and it fails inside a transaction. A store that never calls it checks no owner id.
 - **`register_owners`** — Only in a store that requires owners. All-or-nothing. Owners of one call
   can refer to each other in any order.
 - **`update_owner`** — Replaces the name and references. The id, category and type cannot change.
 - **`remove_owner`** — Also removes the owner's time series and associations, all-or-nothing.
 
 Errors are `OwnerConflict` (an id or name is taken, or another owner refers to the one to remove)
-and `UnregisteredOwner` (something names an owner that is not there). The registry is available only
-in the Rust core.
+and `UnregisteredOwner` (something names an owner that is not there, or gives it the wrong category
+or type). The registry is available only in the Rust core.
 
 ### Store attributes
 

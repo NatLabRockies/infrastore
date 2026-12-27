@@ -42,13 +42,22 @@ fn registered() -> Store {
 }
 
 fn add_series(store: &mut Store, id: i64, value: f64) -> Result<(), TimeSeriesError> {
+    add_series_as(store, id, "Generator", value)
+}
+
+fn add_series_as(
+    store: &mut Store,
+    id: i64,
+    owner_type: &str,
+    value: f64,
+) -> Result<(), TimeSeriesError> {
     let start = Utc.with_ymd_and_hms(2024, 1, 1, 0, 0, 0).unwrap();
     let values = TypedArray::from_f64(vec![2], &[value, 1.0]);
     let series = SingleTimeSeries::new(start, Duration::hours(1), values, "load");
     let data = TimeSeriesData::SingleTimeSeries(series);
     let category = OwnerCategory::Component;
     store
-        .add_time_series(id, "Generator", category, data, Features::new())
+        .add_time_series(id, owner_type, category, data, Features::new())
         .map(|_| ())
 }
 
@@ -154,6 +163,67 @@ fn time_series_and_associations_need_registered_owners() {
 }
 
 #[test]
+fn a_type_must_be_the_registered_one() {
+    let mut store = registered();
+    let unregistered = |r: Result<(), TimeSeriesError>| {
+        assert!(
+            matches!(r, Err(TimeSeriesError::UnregisteredOwner(_))),
+            "{r:?}"
+        );
+    };
+    // Each id is registered in the right category; only the type is wrong.
+    unregistered(add_series_as(&mut store, 3, "Load", 1.0));
+    let mut link = attach(3, 4);
+    link.component_type = "Load".into();
+    unregistered(store.add_supplemental_attribute_association(link).map(drop));
+    let mut link = attach(3, 4);
+    link.attribute_type = "Geometry".into();
+    unregistered(store.add_supplemental_attribute_association(link).map(drop));
+    let mut link = edge(3, 1);
+    link.parent_type = "Load".into();
+    unregistered(store.add_parent_child_association(link).map(drop));
+    let mut link = edge(3, 1);
+    link.child_type = "Area".into();
+    unregistered(store.add_parent_child_association(link).map(drop));
+}
+
+/// Rows that move to an owner of another type take its type, also when it has
+/// no rows of its own to take it from.
+#[test]
+fn moved_rows_take_the_registered_type() {
+    let mut store = registered();
+    add_series(&mut store, 3, 1.0).unwrap();
+    store
+        .add_supplemental_attribute_association(attach(3, 4))
+        .unwrap();
+    store.add_parent_child_association(edge(3, 1)).unwrap();
+
+    let component = OwnerCategory::Component;
+    assert_eq!(store.replace_owner(3, 2, component).unwrap(), 1);
+    assert_eq!(
+        store
+            .replace_supplemental_attribute_component_id(3, 2)
+            .unwrap(),
+        1
+    );
+    assert_eq!(store.replace_parent_child_component_id(3, 2).unwrap(), 1);
+
+    let series = store.list_metadata(ListFilter::new()).unwrap();
+    assert_eq!((series[0].owner_id, &*series[0].owner_type), (2, "Bus"));
+    let attached = store
+        .list_supplemental_attribute_associations(&SupplementalAttributeFilter::default())
+        .unwrap();
+    assert_eq!(
+        (attached[0].component_id, &*attached[0].component_type),
+        (2, "Bus")
+    );
+    let edges = store
+        .list_parent_child_associations(&ParentChildFilter::default())
+        .unwrap();
+    assert_eq!((edges[0].parent_id, &*edges[0].parent_type), (2, "Bus"));
+}
+
+#[test]
 fn registering_is_all_or_none_and_says_what_is_wrong() {
     let mut store = registered();
     let fresh = owner(10, "Bus", Some("b10"), &[]);
@@ -208,7 +278,7 @@ fn removing_takes_what_belongs_to_the_owner_and_only_that() {
     let mut store = registered();
     add_series(&mut store, 3, 1.0).unwrap();
     // The same values: one stored array with two owners.
-    add_series(&mut store, 1, 1.0).unwrap();
+    add_series_as(&mut store, 1, "Bus", 1.0).unwrap();
     store
         .add_supplemental_attribute_association(attach(3, 4))
         .unwrap();

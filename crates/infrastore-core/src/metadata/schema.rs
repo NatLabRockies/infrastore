@@ -134,9 +134,10 @@ CREATE TABLE IF NOT EXISTS time_series_associations (
     features_hash     BLOB    NOT NULL,
     -- Enforced only in a store that requires owners (`catalog_options`, below):
     -- every other connection has `PRAGMA foreign_keys` off. The category is in
-    -- the key so that a time series of a component cannot name an attribute.
+    -- the key so that a time series of a component cannot name an attribute, and
+    -- the type so that the label on the row is the one the owner registered.
     -- Added by catalog revision 4 (`metadata::migrate`).
-    FOREIGN KEY (owner_id, owner_category) REFERENCES owners(id, category)
+    FOREIGN KEY (owner_id, owner_category, owner_type) REFERENCES owners(id, category, type)
 );
 
 -- Feature sets are content-addressed by the SHA-256 of the feature map, exactly
@@ -359,9 +360,9 @@ CREATE TABLE IF NOT EXISTS owners (
 );
 -- NULLs are distinct to a UNIQUE index: types without names are not limited.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_name ON owners(type, name);
--- The parent key of the foreign keys that also check the category. `id` alone
+-- The parent key of the foreign keys that also check the category and type. `id` alone
 -- is already unique; SQLite needs a unique index on exactly the columns named.
-CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_id_category ON owners(id, category);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_id_category_type ON owners(id, category, type);
 
 -- Which owner names which other owner, and in what field.
 CREATE TABLE IF NOT EXISTS owner_references (
@@ -427,8 +428,10 @@ CREATE TABLE IF NOT EXISTS supplemental_attribute_associations (
     -- No write names them. Added by catalog revision 4 (`metadata::migrate`).
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
     attribute_category INTEGER NOT NULL DEFAULT 1 CHECK(attribute_category = 1),
-    FOREIGN KEY (component_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (attribute_id, attribute_category) REFERENCES owners(id, category)
+    FOREIGN KEY (component_id, component_category, component_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (attribute_id, attribute_category, attribute_type)
+        REFERENCES owners(id, category, type)
 );
 
 -- uq_sa_assoc doubles as the by-component query index; the reverse direction
@@ -456,8 +459,10 @@ CREATE TABLE IF NOT EXISTS parent_child_associations (
     -- A constant, so that the foreign keys can say that both ends are
     -- components. No write names it. Added by catalog revision 4.
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
-    FOREIGN KEY (parent_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (child_id, component_category) REFERENCES owners(id, category)
+    FOREIGN KEY (parent_id, component_category, parent_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (child_id, component_category, child_type)
+        REFERENCES owners(id, category, type)
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_parent_child

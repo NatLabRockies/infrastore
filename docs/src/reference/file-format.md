@@ -635,8 +635,10 @@ CREATE TABLE supplemental_attribute_associations (
     attribute_type TEXT    NOT NULL,
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
     attribute_category INTEGER NOT NULL DEFAULT 1 CHECK(attribute_category = 1),
-    FOREIGN KEY (component_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (attribute_id, attribute_category) REFERENCES owners(id, category)
+    FOREIGN KEY (component_id, component_category, component_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (attribute_id, attribute_category, attribute_type)
+        REFERENCES owners(id, category, type)
 );
 
 CREATE UNIQUE INDEX uq_sa_assoc
@@ -666,8 +668,10 @@ CREATE TABLE parent_child_associations (
     child_id    INTEGER NOT NULL,
     child_type  TEXT    NOT NULL,
     component_category INTEGER NOT NULL DEFAULT 0 CHECK(component_category = 0),
-    FOREIGN KEY (parent_id, component_category) REFERENCES owners(id, category),
-    FOREIGN KEY (child_id, component_category) REFERENCES owners(id, category)
+    FOREIGN KEY (parent_id, component_category, parent_type)
+        REFERENCES owners(id, category, type),
+    FOREIGN KEY (child_id, component_category, child_type)
+        REFERENCES owners(id, category, type)
 );
 
 CREATE UNIQUE INDEX uq_parent_child
@@ -731,7 +735,7 @@ CREATE TABLE owner_references (
     PRIMARY KEY (owner_id, field, target_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_owner_reference_target ON owner_references(target_id);
-CREATE UNIQUE INDEX uq_owner_id_category ON owners(id, category);
+CREATE UNIQUE INDEX uq_owner_id_category_type ON owners(id, category, type);
 
 CREATE TABLE catalog_options (
     name TEXT PRIMARY KEY NOT NULL
@@ -741,14 +745,16 @@ CREATE TABLE catalog_options (
 `id` is the consumer's own and unique across both categories. `category` holds the same codes as
 `owner_category`.
 
-`uq_owner_id_category` is the key that the other tables refer to. `time_series_associations` has
+`uq_owner_id_category_type` is the key that the other tables refer to. `time_series_associations`
+has
 
 ```sql
-FOREIGN KEY (owner_id, owner_category) REFERENCES owners(id, category)
+FOREIGN KEY (owner_id, owner_category, owner_type) REFERENCES owners(id, category, type)
 ```
 
-and each association table has one such key for each of its two ends. The category is in the key, so
-that a row cannot name an owner of the wrong kind.
+and each association table has one such key for each of its two ends. The category and the type are
+in the key, so that a row cannot name an owner of the wrong kind, or label it with a type other than
+the one it is registered with.
 
 **The registry is opt-in, and the store decides once.** `Store::require_owners`, called on a store
 before anything is added to it, writes the row `require_owners` to `catalog_options`. It is never

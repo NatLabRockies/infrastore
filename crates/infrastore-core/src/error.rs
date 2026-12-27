@@ -183,7 +183,7 @@ impl From<rusqlite::Error> for TimeSeriesError {
             {
                 Self::UnregisteredOwner(
                     "a time series or an association names an owner that is not registered, \
-                     or one of the wrong category"
+                     or gives it the wrong category or type"
                         .into(),
                 )
             }

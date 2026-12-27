@@ -1561,9 +1561,10 @@ impl MetadataStore {
     }
 
     /// Reassign every association from `old_owner` to `new_owner` within the
-    /// given `owner_category`. Only the owning id changes; type/category and the
-    /// underlying arrays are untouched (arrays are content-addressed). Returns
-    /// the rows updated.
+    /// given `owner_category`. The type label becomes the new owner's if it is
+    /// registered, and stays as it was if not. The category and the underlying
+    /// arrays are untouched (arrays are content-addressed). Returns the rows
+    /// updated.
     pub fn replace_owner(
         tx: &Connection,
         old_owner: i64,
@@ -1574,7 +1575,9 @@ impl MetadataStore {
         // fires the unique index on the UPDATE; surface the spec error rather
         // than a raw rusqlite error.
         tx.execute(
-            "UPDATE time_series_associations SET owner_id = ?1
+            "UPDATE time_series_associations SET owner_id = ?1,
+                 owner_type = COALESCE(
+                     (SELECT type FROM owners WHERE id = ?1 AND category = ?3), owner_type)
              WHERE owner_id = ?2 AND owner_category = ?3",
             params![new_owner, old_owner, owner_category.code()],
         )
@@ -2799,10 +2802,11 @@ impl MetadataStore {
         // under the destination's id, and `supplemental_attribute_summary`
         // would split one component across two contradictory type buckets.
         //
-        // The destination's type is taken from the rows it already has. When it
-        // has none the catalog has no other record of it — these rows become its
-        // only ones — so the label carries over unchanged, and the caller is the
-        // only one who could know better. (`assoc_counts_by_type` is unaffected
+        // The destination's type is the one it is registered with, in a store
+        // that requires owners. Otherwise it is taken from the rows it already
+        // has. When it has none the catalog has no other record of it — these
+        // rows become its only ones — so the label carries over unchanged, and
+        // the caller is the only one who could know better. (`assoc_counts_by_type` is unaffected
         // either way: it groups by *attribute* type, not component type.)
         // Only for a real move. `old_id == new_id` is a supported self-move that
         // rewrites nothing, so it must not relabel either — a component whose
@@ -2812,7 +2816,9 @@ impl MetadataStore {
             None
         } else {
             tx.prepare_cached(
-                "SELECT component_type FROM supplemental_attribute_associations
+                "SELECT type FROM owners WHERE id = ?1 AND category = 0
+                 UNION ALL
+                 SELECT component_type FROM supplemental_attribute_associations
                  WHERE component_id = ?1 LIMIT 1",
             )?
             .query_row(params![new_id], |r| r.get(0))
@@ -2888,14 +2894,16 @@ impl MetadataStore {
     ) -> Result<usize> {
         // Same rule as `replace_supplemental_attribute_component_id`: the type
         // labels are denormalized for filtering, so they move with the id. A
-        // component can appear on either end of an edge, so its type is looked
-        // up from both, and only the end actually being rewritten is relabeled.
-        // Only for a real move, as above.
+        // component can appear on either end of an edge, so without a registered
+        // type it is looked up from both, and only the end actually being
+        // rewritten is relabeled. Only for a real move, as above.
         let destination_type: Option<String> = if old_id == new_id {
             None
         } else {
             tx.prepare_cached(
-                "SELECT parent_type FROM parent_child_associations WHERE parent_id = ?1
+                "SELECT type FROM owners WHERE id = ?1 AND category = 0
+                 UNION ALL
+                 SELECT parent_type FROM parent_child_associations WHERE parent_id = ?1
                  UNION ALL
                  SELECT child_type FROM parent_child_associations WHERE child_id = ?1
                  LIMIT 1",

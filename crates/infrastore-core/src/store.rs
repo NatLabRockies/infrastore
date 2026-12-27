@@ -5224,8 +5224,8 @@ impl Store {
     // time series and associations name. See `crate::metadata::owners`.
 
     /// Make this store require owners: from now on, and in every later open,
-    /// each time series and each association must name a registered owner of
-    /// the right category, or fail with [`TimeSeriesError::UnregisteredOwner`].
+    /// each time series and each association must name a registered owner, with
+    /// its category and type, or fail with [`TimeSeriesError::UnregisteredOwner`].
     /// SQLite checks it, with foreign keys.
     ///
     /// Call it once on a new store, before anything is added. It cannot be
