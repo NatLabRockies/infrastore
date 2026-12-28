@@ -965,6 +965,11 @@ The C ABI uses the same integers for its `ts_type` arguments, so there is one ma
 two. The [`time_series_readable` view](#time_series_readable-view) decodes both columns for hand
 inspection.
 
+## Files of Outputs
+
+A file written by [`OutputStore`](rust-api.md#outputs) is not a store: it has no catalog, and
+`Store::open` refuses it. Its root attribute `output_format` has a version of its own, now `1`.
+
 ## Inspecting a Store by Hand
 
 The quickest route is the CLI, which resolves the hash-to-location step for you:

@@ -105,12 +105,12 @@ fn file_builder() -> h5::FileBuilder {
     b
 }
 
-fn map_h5(e: h5::Error) -> TimeSeriesError {
+pub(crate) fn map_h5(e: h5::Error) -> TimeSeriesError {
     TimeSeriesError::IntegrityError(format!("hdf5: {e}"))
 }
 
 /// Selection from one range per axis.
-fn sel(ranges: Vec<Range<usize>>) -> Selection {
+pub(crate) fn sel(ranges: Vec<Range<usize>>) -> Selection {
     Selection::from(Hyperslab::from(
         ranges
             .into_iter()

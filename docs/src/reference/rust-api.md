@@ -1955,6 +1955,93 @@ SELECT timestamp, payload ->> 'objective' FROM events WHERE name = 'Solved';
 
 The recorder writes only from the Rust core.
 
+## Outputs
+
+`infrastore_core::output` holds what a program computes while it runs, such as the values of each
+solve of a simulation, in one HDF5 file. It is not part of a `Store`:
+
+|          | `Store`                                         | `OutputStore`                                 |
+| -------- | ----------------------------------------------- | --------------------------------------------- |
+| Values   | a whole series exists already                   | arrive one record at a time                   |
+| Arrays   | immutable, stored once however often they occur | made at full size, then filled                |
+| Found by | owner, name, features                           | group, array, and rows of its axes            |
+| Files    | HDF5 and SQLite                                 | HDF5                                          |
+| Suits    | inputs                                          | outputs for a set of components that is known |
+
+A group has a fixed number of **records**, each with a time. One append writes one record of every
+array. The other dimensions of an array are axes of the group, which arrays share, so an array can
+have any number of dimensions:
+
+| One record is | Axes of the array      | Dimensions                  |
+| ------------- | ---------------------- | --------------------------- |
+| a time step   | `component`            | time x component            |
+| a solve       | `horizon`, `component` | solve x horizon x component |
+
+```rust
+impl OutputStore {
+    fn create(path: impl AsRef<Path>) -> Result<Self>;   // fails if the file exists
+    fn open(path: impl AsRef<Path>) -> Result<Self>;     // read-only
+    fn create_group(&self, name: &str, group: OutputGroup) -> Result<OutputWriter>;
+    fn groups(&self) -> Result<Vec<String>>;
+    fn group(&self, name: &str) -> Result<OutputReader>;
+}
+
+impl OutputGroup {
+    fn new(records: impl Into<String>, times: Vec<DateTime<Utc>>) -> Self;   // names that axis
+    fn axis(self, axis: Axis) -> Self;
+    fn array(self, array: OutputArray) -> Self;
+    fn table(self, table: OutputTable) -> Self;
+    fn attribute(self, name: impl Into<String>, value: impl Into<Attribute>) -> Self;
+    fn records_per_chunk(self, records: usize) -> Self;
+}
+
+impl Axis {
+    fn length(name, length: usize) -> Self;                 // positions only
+    fn labels(name, labels: Vec<String>) -> Self;
+    fn entities(name, columns: usize, ids: Vec<i64>, labels: Vec<String>) -> Self;
+    fn position(&self, labels: &[&str]) -> Option<usize>;
+}
+
+impl OutputArray { fn new(name, axes: &[&str]) -> Self; fn attribute(self, name, value) -> Self; }
+impl OutputTable {
+    fn new(name, rows: usize, columns: &[(&str, ColumnType)]) -> Self;
+    fn column_attributes(self, column: &str, attributes: &[(&str, Attribute)]) -> Self;
+}
+
+impl OutputWriter {
+    fn append(&mut self, values: &[&[f64]]) -> Result<()>;  // one slice per array, last axis fastest
+    fn write_table(&mut self, table: &str, first: usize, columns: &[Column]) -> Result<()>;
+    fn flush(&mut self) -> Result<()>;
+    fn appended(&self) -> usize;
+    fn chunks(&self, array: &str) -> Option<Vec<usize>>;    // the dimensions of a chunk
+}
+
+impl OutputReader {
+    fn read(&self, array: &str, rows: &[(&str, Range<usize>)]) -> Result<TypedArray>;
+    fn column(&self, table: &str, column: &str) -> Result<Column>;
+    fn axis(&self, name: &str) -> Result<Axis>;
+    fn axes(&self, array: &str) -> Result<Vec<String>>;
+    fn times(&self, axis: &str) -> Result<Vec<DateTime<Utc>>>;
+    fn records(&self) -> usize;
+    fn finished(&self) -> usize;
+    // and arrays, tables, attribute, array_attribute, column_attribute
+}
+```
+
+Arrays are `f64`; what was not written is NaN. The columns of a table are `f64`, `i64`, `bool` or
+strings. Attributes, such as units, are kept and not interpreted.
+
+**Chunks.** Records stay in memory until they fill a chunk of about 1 MiB, and are then compressed
+and written together. A larger record is split over several chunks. `records_per_chunk` overrides
+the number. `FILTERS` names what HDF5 does with each chunk.
+
+**Crashes.** A process that crashes keeps the records before its last `flush`, and `finished` says
+how many those are. A full chunk is flushed by itself. To flush after every small record is slow,
+because the chunk is compressed again each time: use fewer records per chunk then.
+
+The module documentation has the layout of the file, whose groups are those of the outputs files of
+InfrastructureSystems.jl. The Python and Julia packages and the CLI do not have it yet.
+
 ## Errors
 
 ```rust
