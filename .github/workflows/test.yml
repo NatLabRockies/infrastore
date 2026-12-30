@@ -86,6 +86,19 @@ jobs:
       - name: Build workspace
         run: cargo build --workspace --all-features
 
+      # HDF5's threads support slows reads and is only off because
+      # .cargo/config.toml says so; nothing else would notice it coming back.
+      # Newest header only: a restored cache can hold an older HDF5's build.
+      - name: Check HDF5 was built without threads
+        shell: bash
+        run: |
+          header=$(find target -path '*/out/include/H5pubconf.h' -exec ls -t {} + | head -1)
+          test -n "$header"
+          if grep -E '^# *define H5_HAVE_THREADS' "$header"; then
+            echo "::error::$header has threads enabled; see .cargo/hdf5-no-threads.cmake"
+            exit 1
+          fi
+
       - name: Run workspace tests
         run: cargo test --workspace --all-features
         env:

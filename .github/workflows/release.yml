@@ -216,6 +216,19 @@ jobs:
             bash .manylinux-build.sh
           rm .manylinux-build.sh
 
+      # HDF5's threads support slows reads and is only off because
+      # .cargo/config.toml says so; nothing else would notice it coming back.
+      # Newest header only: a restored cache can hold an older HDF5's build.
+      - name: Check HDF5 was built without threads
+        shell: bash
+        run: |
+          header=$(find target -path '*/out/include/H5pubconf.h' -exec ls -t {} + | head -1)
+          test -n "$header"
+          if grep -E '^# *define H5_HAVE_THREADS' "$header"; then
+            echo "::error::$header has threads enabled; see .cargo/hdf5-no-threads.cmake"
+            exit 1
+          fi
+
       # The acceptance check for the self-hosted artifacts: fail the release
       # if any dynamic symbol requires a glibc newer than the manylinux2014
       # floor. This is what makes the floor enforced rather than hoped-for.
