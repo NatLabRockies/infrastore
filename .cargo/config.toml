@@ -14,3 +14,7 @@ rustflags = [
     "-C", "link-arg=-undefined",
     "-C", "link-arg=dynamic_lookup",
 ]
+
+# Turns off HDF5's threads support in the vendored build; see the file itself.
+[env]
+CMAKE_TOOLCHAIN_FILE = { value = ".cargo/hdf5-no-threads.cmake", relative = true }
