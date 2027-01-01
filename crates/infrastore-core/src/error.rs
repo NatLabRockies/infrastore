@@ -179,7 +179,7 @@ impl From<rusqlite::Error> for TimeSeriesError {
     fn from(e: rusqlite::Error) -> Self {
         match e {
             rusqlite::Error::SqliteFailure(err, _)
-                if err.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+                if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
             {
                 Self::UnregisteredOwner(
                     "a time series or an association names an owner that is not registered, \

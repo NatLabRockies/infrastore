@@ -41,7 +41,7 @@ fn violation(e: &rusqlite::Error) -> Option<i32> {
         rusqlite::Error::SqliteFailure(err, _)
             if err.code == rusqlite::ErrorCode::ConstraintViolation =>
         {
-            Some(err.extended_code.get())
+            Some(err.extended_code)
         }
         _ => None,
     }

@@ -1318,7 +1318,7 @@ impl MetadataStore {
             Ok(id) => id,
             Err(rusqlite::Error::SqliteFailure(err, _))
                 if err.code == rusqlite::ErrorCode::ConstraintViolation
-                    && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+                    && err.extended_code != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
             {
                 // Two different collisions arrive here as the same primary
                 // result code, and they mean opposite things to the caller, so
@@ -1334,7 +1334,7 @@ impl MetadataStore {
                 // Anything else constraint-shaped is left as the raw error
                 // rather than guessed at: reporting a wrong one of these two
                 // sends a caller looking in the wrong place entirely.
-                return Err(match (err.extended_code.get(), meta.id) {
+                return Err(match (err.extended_code, meta.id) {
                     (rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY, Some(id)) => {
                         TimeSeriesError::DuplicateAssociationId(id.get())
                     }
@@ -3076,7 +3076,7 @@ fn map_association_violation(e: rusqlite::Error, detail: &str) -> TimeSeriesErro
     match e {
         rusqlite::Error::SqliteFailure(err, _)
             if err.code == rusqlite::ErrorCode::ConstraintViolation
-                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+                && err.extended_code != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
             TimeSeriesError::DuplicateAssociation(detail.to_string())
         }
@@ -3118,7 +3118,7 @@ fn map_unique_violation(e: rusqlite::Error) -> TimeSeriesError {
     match e {
         rusqlite::Error::SqliteFailure(err, _)
             if err.code == rusqlite::ErrorCode::ConstraintViolation
-                && err.extended_code.get() != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+                && err.extended_code != rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
             TimeSeriesError::DuplicateTimeSeries
         }
